@@ -1,11 +1,14 @@
 //! Silero VAD: a small neural voice detector that, unlike a loudness gate,
 //! keeps music and noise out of the recognizer.
 
+use std::sync::{Mutex, PoisonError};
+
 use anyhow::{Context, Result};
 use kikoeru_core::audio::SAMPLE_RATE;
 use kikoeru_core::config::EngineSpec;
 use kikoeru_core::registry::BuildContext;
 use kikoeru_core::vad::Vad;
+use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor;
 use serde::Deserialize;
@@ -26,8 +29,7 @@ struct Params {
 pub fn build(spec: &EngineSpec, ctx: &BuildContext<'_>) -> Result<Box<dyn Vad>> {
     let params: Params = spec.params()?;
     let path = ctx.model(&params.model)?;
-    let environment = ort::init().with_name("kikoeru").build()?;
-    let session = Session::builder(&environment)
+    let session = Session::builder(&environment()?)
         .and_then(|builder| Ok(builder.with_intra_threads(1)?))
         .and_then(|mut builder| builder.commit_from_file(&path))
         .with_context(|| format!("cannot load {}", path.display()))?;
@@ -36,6 +38,20 @@ pub fn build(spec: &EngineSpec, ctx: &BuildContext<'_>) -> Result<Box<dyn Vad>> 
         state: vec![0.0; STATE_SHAPE.iter().product()],
         context: vec![0.0; CONTEXT],
     }))
+}
+
+/// The process's ONNX Runtime environment. The runtime allows one per
+/// process and refuses to make another even after the first is gone, so it
+/// is created once and kept for every detector built afterwards.
+fn environment() -> Result<Environment> {
+    static ENVIRONMENT: Mutex<Option<Environment>> = Mutex::new(None);
+    let mut slot = ENVIRONMENT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(environment) = &*slot {
+        return Ok(environment.clone());
+    }
+    let environment = ort::init().with_name("kikoeru").build()?;
+    *slot = Some(environment.clone());
+    Ok(environment)
 }
 
 pub struct Silero {
@@ -67,5 +83,18 @@ impl Vad for Silero {
         prob.first()
             .copied()
             .context("the VAD model returned no score")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every start of a session builds a detector, so this must work more
+    /// than once per process.
+    #[test]
+    fn environment_can_be_asked_for_repeatedly() {
+        environment().unwrap();
+        environment().unwrap();
     }
 }
