@@ -1,21 +1,24 @@
 [package]
 name = "kikoeru-engines"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Engines for the Kikoeru pipeline: PipeWire, Silero VAD, whisper.cpp, llama-server"
 
 [dependencies]
 anyhow = "1.0.105"
 dirs = "7.0.0"
-flate2 = "1.1.11"
 hound = "3.5.1"
-kikoeru-core = { version = "0.1.0", path = "../core" }
+kikoeru-core = { path = "../core" }
 libc = "0.2.192"
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "copy-dylibs", "tls-rustls"], optional = true }
 pipewire = { version = "0.10.1", optional = true, features = ["v0_3_44"] }
 rubato = "5.1.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-tar = "0.4.47"
 toml = "1.2.3"
 ureq = { version = "3.6.0", features = ["json"] }
 whisper-rs = { version = "0.16.0", optional = true }
