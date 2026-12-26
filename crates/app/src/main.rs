@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use kikoeru::{cli, gui};
+use kikoeru::{cli, gui, remote};
 use kikoeru_core::config::{Config, DEFAULT_CONFIG, EngineSpec};
 use kikoeru_engines::paths;
 
@@ -20,6 +20,9 @@ struct Cli {
     /// Configuration file [default: ~/.config/kikoeru/config.toml]
     #[arg(long, global = true)]
     config: Option<PathBuf>,
+    /// Begin listening as soon as the window opens
+    #[arg(long)]
+    start: bool,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -49,15 +52,58 @@ enum Command {
     },
     /// List the profiles and models that are configured
     Profiles,
+    /// List the audio devices that can be listened to
+    Devices,
+    /// Control the window that is already running
+    Remote {
+        #[command(subcommand)]
+        command: Remote,
+    },
     /// Print the built-in configuration, as a starting point for your own
     DefaultConfig,
+}
+
+#[derive(Subcommand)]
+enum Remote {
+    /// Show what the program is doing
+    Status,
+    /// Begin listening
+    Start,
+    /// Stop listening
+    Stop,
+    /// Save a picture of each window and print the files' paths
+    Screenshot {
+        /// Directory to save into [default: screenshots/ beside the session logs]
+        dir: Option<PathBuf>,
+    },
+    /// Close the program
+    Quit,
 }
 
 fn main() -> Result<()> {
     let args = Cli::parse();
     let config_path = args.config.unwrap_or_else(paths::config_file);
     match args.command {
-        None => gui::run(config_path),
+        None => gui::run(config_path, args.start),
+        Some(Command::Devices) => cli::list_devices(&Config::load(Some(&config_path))?),
+        Some(Command::Remote { command }) => {
+            let command = match command {
+                Remote::Status => remote::Command::Status,
+                Remote::Start => remote::Command::Start,
+                Remote::Stop => remote::Command::Stop,
+                Remote::Screenshot { dir } => {
+                    // The window may have another working directory.
+                    let dir = dir.map(std::path::absolute).transpose()?;
+                    remote::Command::Screenshot(dir)
+                }
+                Remote::Quit => remote::Command::Quit,
+            };
+            let answer = remote::send(&command)?;
+            if !answer.is_empty() {
+                println!("{answer}");
+            }
+            Ok(())
+        }
         Some(Command::DefaultConfig) => {
             print!("{DEFAULT_CONFIG}");
             Ok(())

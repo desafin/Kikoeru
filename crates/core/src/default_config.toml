@@ -17,7 +17,8 @@ target_language = "ko"
 
 [audio]
 engine = "pipewire"
-# target = "<node name>"   # default: whatever plays on the default output device
+# capture = "output"       # "output": what a device is playing; "input": a microphone
+# target = "<node name>"   # unset or "": the system default device (see `kikoeru devices`)
 
 [vad]
 engine = "silero"

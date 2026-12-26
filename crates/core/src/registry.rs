@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 
-use crate::audio::AudioSource;
+use crate::audio::{AudioChoice, AudioSource};
 use crate::config::EngineSpec;
 use crate::stt::SttEngine;
 use crate::translate::Translator;
@@ -80,8 +80,12 @@ impl<T> Stage<T> {
     }
 }
 
+type ChoiceLister = Box<dyn Fn() -> Result<Vec<AudioChoice>> + Send + Sync>;
+
 pub struct Registry {
     pub audio: Stage<Box<dyn AudioSource>>,
+    /// Audio engines that can enumerate what there is to listen to.
+    audio_choices: BTreeMap<String, ChoiceLister>,
     pub vad: Stage<Box<dyn Vad>>,
     pub stt: Stage<Box<dyn SttEngine>>,
     pub translator: Stage<Box<dyn Translator>>,
@@ -91,9 +95,27 @@ impl Default for Registry {
     fn default() -> Self {
         Self {
             audio: Stage::new("audio"),
+            audio_choices: BTreeMap::new(),
             vad: Stage::new("vad"),
             stt: Stage::new("stt"),
             translator: Stage::new("translator"),
         }
+    }
+}
+
+impl Registry {
+    pub fn register_audio_choices(
+        &mut self,
+        engine: &str,
+        lister: impl Fn() -> Result<Vec<AudioChoice>> + Send + Sync + 'static,
+    ) {
+        self.audio_choices
+            .insert(engine.to_string(), Box::new(lister));
+    }
+
+    /// What the audio engine can listen to right now. `None` if the engine
+    /// has nothing to choose from (a file, say).
+    pub fn audio_choices(&self, engine: &str) -> Option<Result<Vec<AudioChoice>>> {
+        self.audio_choices.get(engine).map(|lister| lister())
     }
 }

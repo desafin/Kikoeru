@@ -33,6 +33,12 @@ pub fn default_log_dir() -> PathBuf {
     }
 }
 
+/// Where the running graphical program listens for `kikoeru remote`. `None`
+/// if the session has no runtime directory to keep it in.
+pub fn control_socket() -> Option<PathBuf> {
+    dirs::runtime_dir().map(|dir| dir.join("kikoeru.sock"))
+}
+
 /// Expands a leading `~/`.
 pub fn expand_home(path: &str) -> PathBuf {
     match (path.strip_prefix("~/"), dirs::home_dir()) {

@@ -81,7 +81,7 @@ impl Subtitles {
                     line.translating = false;
                 }
             }
-            Event::Error(_) => {}
+            Event::Error(_) | Event::Level(_) => {}
         }
     }
 

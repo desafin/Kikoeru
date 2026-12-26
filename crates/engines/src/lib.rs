@@ -25,7 +25,10 @@ pub fn registry() -> Registry {
 
     registry.audio.register("file", wav::build);
     #[cfg(feature = "pipewire")]
-    registry.audio.register("pipewire", pipewire::build);
+    {
+        registry.audio.register("pipewire", pipewire::build);
+        registry.register_audio_choices("pipewire", pipewire::choices);
+    }
 
     registry.vad.register("energy", |_, _| {
         Ok(Box::new(EnergyVad::new(0.02)) as Box<dyn Vad>)

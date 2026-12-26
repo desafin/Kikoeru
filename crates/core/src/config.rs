@@ -57,6 +57,23 @@ impl EngineSpec {
         }
     }
 
+    /// The same engine with `settings` replacing or adding to its own.
+    pub fn with_settings(&self, settings: &BTreeMap<String, String>) -> Self {
+        let mut params = self.params.clone();
+        for (key, value) in settings {
+            params.insert(key.clone(), value.clone().into());
+        }
+        Self {
+            engine: self.engine.clone(),
+            params,
+        }
+    }
+
+    /// Whether the configuration sets anything beyond the engine's name.
+    pub fn has_settings(&self) -> bool {
+        !self.params.is_empty()
+    }
+
     pub fn params<T: DeserializeOwned>(&self) -> Result<T> {
         toml::Value::Table(self.params.clone())
             .try_into()

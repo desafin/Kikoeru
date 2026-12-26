@@ -205,9 +205,13 @@ fn capture(
     loop {
         let step = match source.read(&mut buf) {
             Ok(0) => break,
-            Ok(n) => segmenter
-                .push(&buf[..n], &mut out)
-                .map_err(|e| e.context("voice detection")),
+            Ok(n) => {
+                let peak = buf[..n].iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
+                let _ = events.send(Event::Level(peak.min(1.0)));
+                segmenter
+                    .push(&buf[..n], &mut out)
+                    .map_err(|e| e.context("voice detection"))
+            }
             Err(e) => Err(e.context("audio capture")),
         };
         if let Err(e) = step {

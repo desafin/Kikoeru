@@ -6,6 +6,9 @@ use chrono::{DateTime, Local};
 /// consume a stream of these and never talk to engines directly.
 #[derive(Debug, Clone)]
 pub enum Event {
+    /// Loudest sample (0..=1) of the audio captured since the last one, a few
+    /// times a second: shows whether the chosen source carries sound at all.
+    Level(f32),
     /// A recoverable failure; the pipeline keeps running.
     Error(String),
     /// Interim source-language text of the utterance being spoken.

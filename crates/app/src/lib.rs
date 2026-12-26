@@ -3,5 +3,6 @@
 
 pub mod cli;
 pub mod gui;
+pub mod remote;
 pub mod session;
 pub mod subtitles;

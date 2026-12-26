@@ -12,6 +12,7 @@ ctrlc = "3.5.4"
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "x11", "wayland", "persistence"] }
 kikoeru-core = { version = "0.1.0", path = "../core" }
 kikoeru-engines = { version = "0.1.0", path = "../engines" }
+png = "0.18.1"
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
 winit = { version = "0.30", default-features = false, features = ["x11"] }

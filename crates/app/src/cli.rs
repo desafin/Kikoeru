@@ -5,6 +5,7 @@ use std::io::{IsTerminal, Write};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use kikoeru_core::audio::AudioKind;
 use kikoeru_core::config::Config;
 use kikoeru_core::event::Event;
 
@@ -50,6 +51,34 @@ pub fn list_profiles(config: &Config) {
     let names = |keys: Vec<&String>| keys.into_iter().cloned().collect::<Vec<_>>().join(", ");
     println!("\nstt models: {}", names(config.stt.keys().collect()));
     println!("translators: {}", names(config.translator.keys().collect()));
+}
+
+/// Prints what the configured audio engine can listen to, and the settings
+/// that select each.
+pub fn list_devices(config: &Config) -> Result<()> {
+    let engine = &config.audio.engine;
+    let Some(choices) = kikoeru_engines::registry().audio_choices(engine) else {
+        println!("The \"{engine}\" audio engine has no devices to choose from.");
+        return Ok(());
+    };
+    for choice in choices? {
+        let kind = match choice.kind {
+            AudioKind::Output => "output",
+            AudioKind::Input => "input ",
+        };
+        let name = match (choice.system_default, choice.name.is_empty()) {
+            (true, true) => "system default".to_string(),
+            (true, false) => format!("system default (now: {})", choice.name),
+            (false, _) => choice.name,
+        };
+        let settings: Vec<_> = choice
+            .settings
+            .iter()
+            .map(|(key, value)| format!("{key} = \"{value}\""))
+            .collect();
+        println!("{kind}  {name}\n        [audio] {}", settings.join(", "));
+    }
+    Ok(())
 }
 
 /// Renders events as lines of text. Interim text is drawn on a line of its own
@@ -107,6 +136,7 @@ impl Console {
                 self.line(&format!("{}    → {}", dim(&stamp), t.text));
             }
             Event::Finished => self.clear_interim(),
+            Event::Level(_) => {}
         }
     }
 
