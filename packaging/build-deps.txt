@@ -1,0 +1,24 @@
+# Ubuntu 24.04 packages needed to build and test Kikoeru (default features) and to make the
+# release bundle. One package per line; read by packaging/setup-build-env.sh, which the GitHub
+# workflows call.
+
+# C/C++ compilers, make, ar/ld/strip, libc headers. whisper.cpp is compiled from source by
+# whisper-rs-sys; `strip` is used by scripts/package.sh.
+build-essential
+# whisper-rs-sys builds whisper.cpp with CMake.
+cmake
+# libclang.so and clang's own headers for bindgen: whisper-rs-sys, pipewire-sys and libspa-sys
+# generate their bindings at build time.
+libclang-dev
+# pipewire-sys and libspa-sys find the PipeWire headers through pkg-config.
+pkg-config
+# PipeWire client library and headers (brings libspa-0.2-dev): system audio capture.
+libpipewire-0.3-dev
+# Vulkan headers and loader: whisper.cpp's GPU backend (the default `vulkan` feature).
+libvulkan-dev
+# Compiles that backend's shaders at build time.
+glslc
+# rustup, cargo and the ONNX Runtime download of ort-sys go over HTTPS. The GitHub runner has
+# both already; a bare ubuntu:24.04 container does not.
+ca-certificates
+curl

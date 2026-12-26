@@ -1,0 +1,122 @@
+# Builds the release bundle. On a pushed tag v<version> the build job checks that the tag matches
+# the version in Cargo.toml and that CHANGELOG.md has a dated section for it, and `ci-passed` waits
+# for the CI run (ci.yml) of the tagged commit on main and fails unless it passed: the gate (fmt,
+# clippy, test) is not run again here (docs/RELEASING.md). `publish` then makes the GitHub release
+# with the bundle and SHA256SUMS. Run by hand (workflow_dispatch) it only builds and keeps the
+# bundle as a workflow artifact.
+#
+# The bundle is built on Ubuntu 24.04 so that it runs there and on anything newer (glibc 2.39).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build the bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build dependencies and the Rust toolchain
+        run: packaging/setup-build-env.sh
+
+      - name: Check the version, the tag and the changelog
+        id: version
+        run: |
+          version="$(packaging/version.sh)"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          mkdir -p notes
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match the version $version in Cargo.toml"
+              exit 1
+            fi
+            packaging/release-notes.sh "$version" --require-date >notes/release-notes.md
+          else
+            packaging/release-notes.sh "$version" >notes/release-notes.md
+          fi
+          cat notes/release-notes.md
+
+      # A release is built from scratch, without the cache.
+      - name: scripts/package.sh
+        run: scripts/package.sh
+
+      - name: THIRD-PARTY-NOTICES.md is up to date
+        run: scripts/third-party-notices.sh --check
+
+      - name: Keep the bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: kikoeru-${{ steps.version.outputs.version }}-linux
+          path: |
+            dist/
+            notes/
+          if-no-files-found: error
+
+  # The gate ran in ci.yml on the commit when it was pushed to main; a release does not run it
+  # again. Tag a commit of main: this job waits for its CI run and fails unless it passed.
+  ci-passed:
+    name: CI passed on the tagged commit
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: scripts/wait-for-ci.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/wait-for-ci.sh "$GITHUB_SHA"
+
+  publish:
+    name: Publish the GitHub release
+    needs: [build, ci-passed]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      # One folder per artifact: kikoeru-<version>-linux/{dist,notes}.
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifact
+
+      - name: Check the files against their checksums
+        run: |
+          set -euo pipefail
+          ls -lR artifact
+          mkdir release
+          (cd artifact/*-linux/dist && sha256sum -c SHA256SUMS)
+          cp artifact/*-linux/dist/* release/
+          cp artifact/*-linux/notes/release-notes.md release-notes.md
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -l release
+          prerelease=()
+          case "$TAG" in
+            *-*) prerelease=(--prerelease) ;;
+          esac
+          gh release create "$TAG" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "Kikoeru ${TAG#v}" \
+            --notes-file release-notes.md \
+            "${prerelease[@]}"

@@ -1,1 +1,4 @@
 /target
+
+# Release bundles (scripts/package.sh)
+/dist/

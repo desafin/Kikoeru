@@ -1,0 +1,49 @@
+# The completion gate on every push to main and every pull request. It runs the same scripts as a
+# local checkout: packaging/setup-build-env.sh installs the apt packages from
+# packaging/build-deps.txt and the toolchain from rust-toolchain.toml.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels the run of the older one. Runs on main always finish: the
+# release workflow waits for the run of the tagged commit (scripts/wait-for-ci.sh).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # No debug info: most of the gate is compiling and linking, and the cached build folder is
+  # smaller. A failing test still names its file and line.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  check:
+    name: fmt, clippy, test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build dependencies and the Rust toolchain
+        run: packaging/setup-build-env.sh
+
+      # Only main saves the cache; pull requests restore main's. A pull request's own cache would be
+      # seen by no other branch and push main's out of the repository's 10 GB.
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # No test needs a graphics card, a sound server, a display or a model file.
+      - name: scripts/check.sh
+        run: scripts/check.sh
+
+      - name: THIRD-PARTY-NOTICES.md is up to date
+        run: scripts/third-party-notices.sh --check
