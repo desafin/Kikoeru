@@ -1,0 +1,132 @@
+# Kikoeru built-in configuration.
+#
+# Your own config file is merged over this one, so it only needs the keys you
+# change or add. To try another model, add an [stt.<name>] or
+# [translator.<name>] entry and point a profile at it.
+#
+# Model references:
+#   hf:<owner>/<repo>/<file>   downloaded from Hugging Face on first use
+#   https://...                downloaded on first use
+#   /path/to/file              used as is
+
+profile = "quality"
+source_language = "auto"   # "auto", "en", "ja", ...
+target_language = "ko"
+
+# ---------------------------------------------------------------- capture ----
+
+[audio]
+engine = "pipewire"
+# target = "<node name>"   # default: whatever plays on the default output device
+
+[vad]
+engine = "silero"
+model = "https://github.com/snakers4/silero-vad/raw/refs/tags/v5.1.2/src/silero_vad/data/silero_vad.onnx"
+
+# ----------------------------------------------------- speech recognition ----
+
+[stt.whisper-turbo]
+engine = "whisper-cpp"
+model = "hf:ggerganov/whisper.cpp/ggml-large-v3-turbo.bin"
+beam_size = 5
+
+[stt.whisper-turbo-q5]
+engine = "whisper-cpp"
+model = "hf:ggerganov/whisper.cpp/ggml-large-v3-turbo-q5_0.bin"
+beam_size = 1
+
+[stt.whisper-base]
+engine = "whisper-cpp"
+model = "hf:ggerganov/whisper.cpp/ggml-base.bin"
+beam_size = 1
+
+# Japanese only; often better than multilingual Whisper on Japanese speech.
+[stt.kotoba]
+engine = "whisper-cpp"
+model = "hf:kotoba-tech/kotoba-whisper-v2.0-ggml/ggml-kotoba-whisper-v2.0-q5_0.bin"
+beam_size = 1
+
+# ------------------------------------------------------------ translation ----
+
+# "llama-server" runs a GGUF model in a llama.cpp server that Kikoeru starts
+# and stops itself.
+[translator.gemma-4b]
+engine = "llama-server"
+model = "hf:ggml-org/gemma-3-4b-it-qat-GGUF/gemma-3-4b-it-qat-Q4_0.gguf"
+
+[translator.gemma-12b]
+engine = "llama-server"
+model = "hf:ggml-org/gemma-3-12b-it-qat-GGUF/gemma-3-12b-it-qat-Q4_0.gguf"
+
+# "openai-compat" talks to a server you run yourself (Ollama, LM Studio,
+# llama-server, vLLM, ...). Example:
+#
+# [translator.ollama]
+# engine = "openai-compat"
+# base_url = "http://127.0.0.1:11434/v1"
+# model = "gemma3:12b"
+
+# --------------------------------------------------------------- profiles ----
+
+[profiles.fast]
+description = "Low delay: short segments, small models, live source text"
+stt = "whisper-turbo-q5"
+translator = "gemma-4b"
+context_sentences = 1
+
+[profiles.fast.segmenter]
+min_silence_ms = 300
+max_utterance_ms = 6000
+partial_interval_ms = 700
+
+[profiles.quality]
+description = "Whole sentences with context: a few seconds behind, better wording"
+stt = "whisper-turbo"
+translator = "gemma-4b"
+context_sentences = 4
+
+[profiles.quality.segmenter]
+min_silence_ms = 600
+max_utterance_ms = 14000
+partial_interval_ms = 1500
+
+# Like "quality" with a larger translator. Needs about 12 GB of GPU memory;
+# with less, part of the model runs on the CPU and it falls behind.
+[profiles.max]
+description = "Best wording; needs a GPU with 12 GB or more"
+stt = "whisper-turbo"
+translator = "gemma-12b"
+context_sentences = 4
+
+[profiles.max.segmenter]
+min_silence_ms = 600
+max_utterance_ms = 14000
+partial_interval_ms = 1500
+
+# ------------------------------------------------------------------ misc ----
+
+# Terms the translator must render a fixed way: "source term" = "translation".
+[glossary]
+
+[filter]
+max_repeats = 2
+# Phrases speech recognizers invent over silence and music.
+blocklist = [
+    "Thank you for watching.",
+    "Thanks for watching!",
+    "Thank you.",
+    "Please subscribe.",
+    "Subtitles by the Amara.org community",
+    "ご視聴ありがとうございました",
+    "ご清聴ありがとうございました",
+    "チャンネル登録お願いします",
+    "チャンネル登録よろしくお願いします",
+    "最後までご視聴いただきありがとうございます",
+    "字幕視聴ありがとうございました",
+    "おやすみなさい",
+]
+
+[log]
+enabled = true
+include_source = true
+# dir = "/path/to/logs"
