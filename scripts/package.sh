@@ -7,25 +7,25 @@
 #                                           to what is not bundled are pointed at GitHub
 #   SHA256SUMS
 #
-#   scripts/package.sh [--no-build]
+#   scripts/package.sh
 #
-# The version comes from Cargo.toml. --no-build packages target/release/kikoeru as it is. File
-# times are set to SOURCE_DATE_EPOCH (default: the time of the last commit) and archive members
-# are sorted, so the same executable gives the same bundle. Used as is by the release workflow.
+# The version comes from Cargo.toml. File times are set to SOURCE_DATE_EPOCH (default: the time of
+# the last commit) and archive members are sorted, so the same executable gives the same bundle.
+# Used as is by the release workflow.
 #
-# A bundle is only as portable as the machine it was built on: the executable needs that
-# machine's glibc or newer. Bundles for others are made by the release workflow (Ubuntu 24.04).
+# The executable is built in target/package, apart from everyday builds, because it is compiled
+# for any processor with AVX2 rather than for the one in this machine (see below). It still needs
+# this machine's glibc or newer, so bundles for others are made by the release workflow, on
+# Ubuntu 24.04.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-build=1
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --no-build) build=0 ;;
         -h | --help)
-            sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
@@ -54,15 +54,39 @@ fi
 export SOURCE_DATE_EPOCH
 echo "package.sh: kikoeru $version, SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
 
-if [ "$build" -eq 1 ]; then
-    cargo build --release --locked -p kikoeru
-fi
-target_dir="${CARGO_TARGET_DIR:-$root/target}"
-built="$target_dir/release/kikoeru"
+# --- The processor the executable is for -----------------------------------------------------
+# Left alone, whisper.cpp is compiled for the processor of the machine that builds it
+# (-march=native), and its code may then not run on another. whisper-rs-sys hands GGML_*
+# variables to whisper.cpp's CMake: switch that off and name the instruction sets instead. AVX2
+# and its companions are in processors from 2013 on (Intel Haswell, AMD Excavator and Zen).
+# Cargo does not rebuild when these variables change, hence the build folder of its own.
+export GGML_NATIVE=OFF
+cpu_features=(GGML_SSE42 GGML_AVX GGML_AVX2 GGML_BMI2 GGML_FMA GGML_F16C)
+for feature in "${cpu_features[@]}"; do
+    export "$feature=ON"
+done
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target/package}"
+
+cargo build --release --locked -p kikoeru
+built="$CARGO_TARGET_DIR/release/kikoeru"
 if [ ! -x "$built" ]; then
     echo "package.sh: $built is missing" >&2
     exit 1
 fi
+
+# What whisper.cpp was configured with, from the newest CMake cache of this build folder.
+cmake_cache="$(ls -t "$CARGO_TARGET_DIR"/release/build/whisper-rs-sys-*/out/build/CMakeCache.txt 2>/dev/null | head -n 1)"
+if [ -z "$cmake_cache" ]; then
+    echo "package.sh: whisper.cpp's CMakeCache.txt was not found under $CARGO_TARGET_DIR" >&2
+    exit 1
+fi
+for setting in GGML_NATIVE=OFF "${cpu_features[@]/%/=ON}"; do
+    if ! grep -q "^${setting%%=*}:[A-Z]*=${setting#*=}\$" "$cmake_cache"; then
+        echo "package.sh: whisper.cpp was not built with $setting ($cmake_cache)" >&2
+        exit 1
+    fi
+done
+echo "package.sh: whisper.cpp built for: ${cpu_features[*]}"
 
 dist="$root/dist"
 work="$(mktemp -d)"

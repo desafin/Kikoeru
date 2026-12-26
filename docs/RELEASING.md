@@ -19,6 +19,11 @@ CI(`ci.yml`)가 돌리고, 릴리스의 `ci-passed` 작업(`scripts/wait-for-ci.
   **Ubuntu 24.04 이상**(그와 같거나 새 glibc 의 배포판)에서 돈다. 개발 머신(Ubuntu 26.04, glibc 2.43)에서
   빌드한 실행 파일은 24.04 에서 돌지 않는다. 그래서 남에게 줄 묶음은 반드시 러너에서 만든다.
 - 기본 기능(Vulkan)으로 빌드한다. 모델과 `llama-server` 는 묶음에 넣지 않는다.
+- **AVX2 를 지원하는 프로세서**(대개 2013년 이후)가 있어야 한다. whisper.cpp 는 그냥 두면 빌드하는 머신의
+  프로세서에 맞춰(`-march=native`) 컴파일되어, 다른 프로세서에서는 돌지 않을 수 있다. `scripts/package.sh` 는
+  이를 끄고(`GGML_NATIVE=OFF`) 명령어 집합을 직접 정한 뒤(SSE4.2, AVX, AVX2, BMI2, FMA, F16C), whisper.cpp 가
+  실제로 그렇게 설정됐는지 CMake 캐시에서 확인한다. cargo 는 이 변수가 바뀌어도 다시 빌드하지 않으므로
+  묶음용 빌드는 평소의 `target/release` 가 아닌 `target/package` 에서 한다.
 
 ### 실행 파일이 쓰는 라이브러리
 
@@ -70,11 +75,11 @@ Actions 탭의 "Release" → "Run workflow"(`workflow_dispatch`)는 같은 빌�
 ## 3. 로컬에서 묶음 만들기
 
 ```sh
-scripts/package.sh              # 빌드부터
-scripts/package.sh --no-build   # 이미 빌드한 target/release/kikoeru 로
+scripts/package.sh
 ```
 
-`dist/` 에 두 파일이 생긴다(`dist/` 는 매번 지우고 새로 만든다. git 은 무시한다). 버전은
+`target/package` 에서 릴리스 빌드를 한 뒤 `dist/` 에 두 파일을 만든다(`dist/` 는 매번 지우고 새로 만든다.
+git 은 무시한다). 이 머신에서 만든 묶음은 glibc 2.43 을 요구하므로 남에게 줄 수 없다. 버전은
 `packaging/version.sh` 가 `Cargo.toml` 에서 읽는다. 파일 시각은 `SOURCE_DATE_EPOCH`(기본: 마지막 커밋 시각)로
 맞추고 묶음 안의 순서를 정렬하므로, 같은 실행 파일이면 같은 묶음이 나온다. 묶음에 넣는 Markdown 파일에서
 묶음 밖을 가리키는 링크와 그림은 그 버전 태그의 GitHub 주소로 바꾼다.

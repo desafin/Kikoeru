@@ -37,9 +37,10 @@ cd kikoeru-<version>
 ./kikoeru
 ```
 
-Release builds need glibc 2.39 or newer (Ubuntu 24.04 or newer) and the system's PipeWire and Vulkan
-libraries (`libpipewire-0.3`, `libvulkan1`), which a desktop installation already has. To build it
-yourself, see [Building from source](#building-from-source).
+Release builds need glibc 2.39 or newer (Ubuntu 24.04 or newer), a processor with AVX2 (most PCs
+from 2013 on) and the system's PipeWire and Vulkan libraries (`libpipewire-0.3`, `libvulkan1`),
+which a desktop installation already has. To build it yourself, see
+[Building from source](#building-from-source).
 
 ## The first five minutes
 
