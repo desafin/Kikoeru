@@ -68,26 +68,28 @@ Release builds need Windows 10 version 2004 or newer, or Windows 11.
 ## The first five minutes
 
 Two windows open: the controls, and a transparent one at the bottom of the screen where the
-subtitles appear. The interface is in Korean; the names below are what the buttons say.
+subtitles appear. The interface is in Korean where the system's language is Korean and in English
+anywhere else, and **Menu language** (**메뉴 언어**) in the control window changes it. The names
+below are the English ones; the picture shows the Korean interface.
 
-<img src="docs/images/controls.png" width="380" alt="The control window while listening">
+<img src="docs/images/controls.png" width="380" alt="The control window while listening, in Korean">
 
-1. **Start**: press **시작**. The first time, the models are downloaded; the line beside the button
-   says how far along it is. When it reads **듣는 중** (listening), play your video.
+1. **Start**: press the **Start** button. The first time, the models are downloaded; the line
+   beside the button says how far along it is. When it reads **Listening**, play your video.
 2. **Read**: each sentence appears in Korean shortly after it has been spoken, at the bottom of the
-   screen, over whatever is there. The list under **기록** keeps everything that was said.
+   screen, over whatever is there. The list under **History** keeps everything that was said.
 3. **Nothing appears?** The bar beside the button shows how loud the incoming sound is. If it
-   stays empty while the video plays, choose another device under **들을 소리** (what to listen to):
-   an output device for the computer's own sound, or a microphone.
-4. **Choose speed or wording**: **프로필** (profile) is `fast`, `quality` or `max`, see
-   [Profiles](#profiles). **음성 언어** fixes the spoken language if detecting it goes wrong.
-5. **Arrange the subtitles**: turn on **자막 위치 옮기기**, drag the box where you want it, and turn it
-   off again. The sliders set the size of the letters, the width, a background behind the text, the
-   number of lines and how long a line stays. **원문도 표시** shows the original above each
-   translation.
+   stays empty while the video plays, choose another device under **Listen to**: an output device
+   for the computer's own sound, or a microphone.
+4. **Choose speed or wording**: **Profile** is `fast`, `quality` or `max`, see
+   [Profiles](#profiles). **Spoken language** fixes the spoken language if detecting it goes wrong.
+5. **Arrange the subtitles**: turn on **Move subtitles**, drag the box where you want it, and turn
+   it off again. The sliders set the size of the letters, the width, a background behind the text,
+   the number of lines and how long a line stays. **Show original too** shows the original above
+   each translation.
 
 Every session is also written to a text file, `kikoeru_<date>_<time>.txt` in `Documents/Kikoeru`
-(**로그 폴더** opens the folder).
+(**Log folder** opens the folder).
 
 ## Features
 
@@ -120,8 +122,8 @@ subtitles fall behind.
 ## Settings
 
 What the window offers is saved by itself. Everything else is in
-`~/.config/kikoeru/config.toml`, on Windows `%APPDATA%\kikoeru\config.toml` (**설정 파일** opens
-it). The file is laid over the built-in settings, so it needs only what you change;
+`~/.config/kikoeru/config.toml`, on Windows `%APPDATA%\kikoeru\config.toml` (**Configuration
+file** opens it). The file is laid over the built-in settings, so it needs only what you change;
 `kikoeru default-config` prints the built-in ones with their comments.
 
 ```toml
@@ -230,7 +232,8 @@ drivers. `cargo build --release --no-default-features` builds for the processor 
   above other windows or to choose where it appears. Whether the subtitles stay above a full-screen
   video is up to the desktop.
 - On Windows a console window flashes up when Kikoeru is started from Explorer.
-- The interface is in Korean only.
+- The interface is in Korean or English. What Kikoeru says while it loads the models, and when
+  something goes wrong, is in English in both.
 - Subtitles follow the speech by a second or more: a sentence is translated when the speaker
   pauses.
 - The default translator is small. It gets names and broken-off sentences wrong more often than a

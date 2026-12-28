@@ -6,11 +6,12 @@ use std::sync::Arc;
 
 use eframe::egui::{Context, FontData, FontDefinitions, FontFamily};
 
-/// What to tell the user when [`install`] found nothing.
+/// What to tell the user when [`install`] found nothing. In English, which
+/// the fonts that are there can show.
 #[cfg(not(windows))]
-pub const MISSING: &str = "한글 글꼴을 찾지 못했습니다 (fonts-noto-cjk 설치 필요).";
+pub const MISSING: &str = "No Korean font was found (install fonts-noto-cjk).";
 #[cfg(windows)]
-pub const MISSING: &str = "한글 글꼴(맑은 고딕)을 찾지 못했습니다.";
+pub const MISSING: &str = "No Korean font (Malgun Gothic) was found.";
 
 /// Makes Korean and Japanese text renderable. Returns `false` if no suitable
 /// font was found, in which case such text shows as boxes.

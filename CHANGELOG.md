@@ -22,8 +22,10 @@ The first version.
 - The control window starts and stops listening and sets the subtitles' size, width, background,
   number of lines and how long a line stays. The subtitle window can be dragged to another place.
   The original sentence can be shown above each translation.
-- **들을 소리** chooses the output or input device to listen to and names the one in use. A bar
+- **Listen to** chooses the output or input device to listen to and names the one in use. A bar
   shows how loud the incoming sound is, and a note appears when nothing is arriving.
+- The interface is in Korean or English: Korean where the system's language is Korean, English
+  anywhere else, and **Menu language** in the control window changes it.
 - Every session is written to a text file in `Documents/Kikoeru`.
 
 ### Models
@@ -41,6 +43,6 @@ The first version.
 - `kikoeru run` shows the subtitles in a terminal, from live sound or a WAV file.
 - `kikoeru devices` and `kikoeru profiles` list what can be listened to and what is configured.
 - `kikoeru remote` starts and stops the running window, reports its state and saves pictures of
-  its windows; the **스크린샷** button does the same from the window.
+  its windows; the **Screenshot** button does the same from the window.
 
 [0.1.0]: https://github.com/desafin/Kikoeru/releases/tag/v0.1.0
