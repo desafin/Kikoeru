@@ -200,7 +200,7 @@ cargo build --release
 ```
 
 On Windows, with Visual Studio 2022 or its Build Tools ("Desktop development with C++"), CMake,
-[rustup](https://rustup.rs) and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home), in
+[rustup](https://rustup.rs) and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) 1.4.313.2, in
 PowerShell:
 
 ```powershell
@@ -210,8 +210,10 @@ C:\kt\release\kikoeru.exe
 ```
 
 The short build folder keeps the build of whisper.cpp under Windows' limit of 260 characters for a
-path. [`packaging/build-deps-windows.txt`](packaging/build-deps-windows.txt) says what each tool is
-for, and `packaging/setup-build-env.sh` installs the Vulkan SDK that CI builds with. The scripts
+path. The Vulkan SDK has to be that older version for now: the shader compiler of the newest one
+(1.4.370.0) refuses one of whisper.cpp's shaders.
+[`packaging/build-deps-windows.txt`](packaging/build-deps-windows.txt) says why, and what each tool
+is for, and `packaging/setup-build-env.sh` installs the Vulkan SDK that CI builds with. The scripts
 run in Git Bash, which comes with Git for Windows.
 
 The default build uses the graphics card through Vulkan, which works with NVIDIA, AMD and Intel

@@ -110,7 +110,8 @@ Windows 에서는 Git Bash 에서 같은 스크립트를 돌린다. 빌드 환�
 | `.github/workflows/release.yml` | 태그 `v*`, 손으로 | Linux: 버전·태그·CHANGELOG 확인 → `package.sh` → 고지 확인 → 산출물. Windows: `package.sh` → 산출물. (태그일 때만) main CI 통과를 기다린 뒤 두 묶음의 체크섬을 확인해 `SHA256SUMS` 하나로 합치고 `gh release create` |
 
 빌드에 필요한 것은 한 곳에 적는다. Linux 의 apt 패키지는 `packaging/build-deps.txt`, Windows 의 Vulkan SDK
-(버전과 SHA-256)는 `packaging/build-deps-windows.txt` 다. `packaging/setup-build-env.sh` 가 그것과
+(버전과 SHA-256)는 `packaging/build-deps-windows.txt` 다. Vulkan SDK 는 일부러 최신이 아니다. 최신 것의
+glslc 는 whisper.cpp 1.8.3 의 셰이더를 컴파일하지 못한다(까닭은 그 파일에). `packaging/setup-build-env.sh` 가 그것과
 `rust-toolchain.toml` 의 툴체인을 깔고, 두 워크플로가 이 스크립트를 부른다. Windows 러너에는 Visual Studio,
 CMake, LLVM, rustup 이 이미 있다. Windows 작업의 단계는 Git Bash(`shell: bash`)로 돈다. 스크립트가 CRLF 로
 체크아웃되면 돌지 않으므로 `.gitattributes` 가 줄 끝을 LF 로 고정한다.

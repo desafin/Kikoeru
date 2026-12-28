@@ -66,7 +66,7 @@ download() {
 }
 
 setup_windows() {
-    local tool sdk system32 runtime
+    local tool pinned sdk system32 runtime
     for tool in cmake rustup curl sha256sum cygpath; do
         command -v "$tool" >/dev/null 2>&1 \
             || fail "$tool is missing (see packaging/build-deps-windows.txt)"
@@ -77,6 +77,12 @@ setup_windows() {
     # --- The Vulkan SDK ------------------------------------------------------------------------
     if [ -n "${VULKAN_SDK:-}" ] && [ -e "$(cygpath -u "$VULKAN_SDK")/Bin/glslc.exe" ]; then
         echo "setup-build-env: Vulkan SDK: $VULKAN_SDK"
+        pinned="$(sed -n 's/^vulkan-sdk  *\([^ ]*\).*/\1/p' "$root/packaging/build-deps-windows.txt")"
+        case "$VULKAN_SDK" in
+            *"$pinned") ;;
+            *) echo "setup-build-env: note: CI builds with Vulkan SDK $pinned. If whisper.cpp's shaders" \
+                "do not compile with this one, see packaging/build-deps-windows.txt." ;;
+        esac
     else
         download vulkan-sdk vulkansdk-windows-X64-VERSION.exe
         VULKAN_SDK="C:\\VulkanSDK\\$version"

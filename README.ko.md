@@ -188,7 +188,7 @@ cargo build --release
 ```
 
 Windows 에서는 Visual Studio 2022 나 그 Build Tools("C++를 사용한 데스크톱 개발"), CMake,
-[rustup](https://rustup.rs), [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) 가 깔려 있으면,
+[rustup](https://rustup.rs), [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) 1.4.313.2 가 깔려 있으면,
 PowerShell 에서:
 
 ```powershell
@@ -198,7 +198,8 @@ C:\kt\release\kikoeru.exe
 ```
 
 빌드 폴더를 짧게 잡는 것은 whisper.cpp 의 빌드가 Windows 의 경로 길이 제한(260자)에 걸리지 않게 하기
-위해서다. 도구마다 무엇에 쓰이는지는
+위해서다. Vulkan SDK 는 당분간 저 옛 버전이어야 한다. 최신 버전(1.4.370.0)의 셰이더 컴파일러는
+whisper.cpp 의 셰이더 하나를 받아들이지 않는다. 그 까닭과 도구마다 무엇에 쓰이는지는
 [`packaging/build-deps-windows.txt`](packaging/build-deps-windows.txt) 에 있고,
 `packaging/setup-build-env.sh` 는 CI 가 쓰는 Vulkan SDK 를 깐다. 스크립트는 Git for Windows 에 딸린
 Git Bash 에서 돌린다.
