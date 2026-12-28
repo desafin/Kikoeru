@@ -1,0 +1,19 @@
+# What a Windows machine needs to build and test Kikoeru (default features) and to make the
+# release bundle. The scripts run in Git Bash, which comes with Git for Windows.
+#
+# Installed by hand (the GitHub runner has them already):
+#   - Visual Studio 2022 or its Build Tools with "Desktop development with C++": the compiler and
+#     linker for whisper.cpp and for Rust, and the Windows SDK.
+#   - CMake, on PATH: whisper-rs-sys builds whisper.cpp with it.
+#   - rustup (https://rustup.rs) with the MSVC toolchain, its default on Windows.
+#   - LLVM, optional: libclang for bindgen. Without it whisper-rs-sys uses the bindings it ships.
+#
+# Downloaded from https://sdk.lunarg.com by packaging/setup-build-env.sh and checked against the
+# SHA-256 given here. One per line: name, version, checksum.
+
+# Vulkan headers, vulkan-1.lib and glslc: whisper.cpp's GPU backend (the default `vulkan`
+# feature) and the compiler for its shaders. Not downloaded when VULKAN_SDK names one already.
+vulkan-sdk 1.4.370.0 05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102
+# vulkan-1.dll, which the executables (the tests too) load when they start. A graphics driver
+# brings it; this is for a machine without one, such as the GitHub runner.
+vulkan-runtime 1.4.370.0 c6da9e9a9cd77302e93fa4d1c5e1bbe7587abad80108d5dbebebe0d9ee9dd82f

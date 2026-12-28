@@ -1,6 +1,7 @@
-# The completion gate on every push to main and every pull request. It runs the same scripts as a
-# local checkout: packaging/setup-build-env.sh installs the apt packages from
-# packaging/build-deps.txt and the toolchain from rust-toolchain.toml.
+# The completion gate on every push to main and every pull request, on Linux and on Windows. It
+# runs the same scripts as a local checkout: packaging/setup-build-env.sh installs what
+# packaging/build-deps.txt (apt packages) or packaging/build-deps-windows.txt (the Vulkan SDK)
+# names and the toolchain from rust-toolchain.toml.
 name: CI
 
 on:
@@ -25,7 +26,7 @@ env:
 
 jobs:
   check:
-    name: fmt, clippy, test
+    name: fmt, clippy, test (Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -47,3 +48,33 @@ jobs:
 
       - name: THIRD-PARTY-NOTICES.md is up to date
         run: scripts/third-party-notices.sh --check
+
+  check-windows:
+    name: fmt, clippy, test (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 90
+    # Git Bash, which the scripts are written for.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the Vulkan SDK and the Rust toolchain
+        run: packaging/setup-build-env.sh
+
+      # Windows stops at paths of 260 characters, and CMake's build of whisper.cpp inside cargo's
+      # build folder goes beyond that from the checkout. Build two folders up instead (D:\a\t).
+      - name: Build in a folder with a short path
+        run: echo "CARGO_TARGET_DIR=$(cd ../.. && pwd -W)/t" >>"$GITHUB_ENV"
+
+      # As above; the build folder is named because it is not the checkout's own.
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: ". -> ../../t"
+
+      # No test needs a graphics card, a sound device, a display or a model file.
+      - name: scripts/check.sh
+        run: scripts/check.sh
