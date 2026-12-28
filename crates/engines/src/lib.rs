@@ -4,14 +4,22 @@
 //! an engine name in [`registry`]. Heavy native dependencies sit behind cargo
 //! features, so a build only pays for the engines it includes.
 
+#[cfg(any(
+    all(feature = "pipewire", target_os = "linux"),
+    all(feature = "wasapi", windows)
+))]
+mod capture;
 pub mod chat;
+pub mod downmix;
 pub mod llama_server;
 pub mod models;
 pub mod paths;
-#[cfg(feature = "pipewire")]
+#[cfg(all(feature = "pipewire", target_os = "linux"))]
 pub mod pipewire;
 #[cfg(feature = "silero")]
 pub mod silero;
+#[cfg(all(feature = "wasapi", windows))]
+pub mod wasapi;
 pub mod wav;
 #[cfg(feature = "whisper")]
 pub mod whisper;
@@ -24,10 +32,17 @@ pub fn registry() -> Registry {
     let mut registry = Registry::default();
 
     registry.audio.register("file", wav::build);
-    #[cfg(feature = "pipewire")]
-    {
-        registry.audio.register("pipewire", pipewire::build);
-        registry.register_audio_choices("pipewire", pipewire::choices);
+    // "system" is the sound of this computer, however the platform reaches it:
+    // PipeWire on Linux, WASAPI on Windows. Both take the same settings.
+    #[cfg(all(feature = "pipewire", target_os = "linux"))]
+    for name in ["system", "pipewire"] {
+        registry.audio.register(name, pipewire::build);
+        registry.register_audio_choices(name, pipewire::choices);
+    }
+    #[cfg(all(feature = "wasapi", windows))]
+    for name in ["system", "wasapi"] {
+        registry.audio.register(name, wasapi::build);
+        registry.register_audio_choices(name, wasapi::choices);
     }
 
     registry.vad.register("energy", |_, _| {

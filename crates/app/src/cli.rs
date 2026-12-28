@@ -13,6 +13,8 @@ use crate::session::{Session, Update};
 
 /// Runs a session until the audio ends or Ctrl-C is pressed.
 pub fn run(config: Config, profile: String) -> Result<()> {
+    #[cfg(windows)]
+    crate::console::enable_escape_sequences();
     let session = Session::start(config, profile.clone(), || {});
     ctrlc::set_handler(session.stopper()).context("cannot install the Ctrl-C handler")?;
 

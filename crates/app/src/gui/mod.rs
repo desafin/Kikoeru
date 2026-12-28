@@ -28,6 +28,7 @@ use kikoeru_core::config::Config;
 use kikoeru_core::event::Event;
 use kikoeru_engines::paths;
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "linux")]
 use winit::platform::x11::EventLoopBuilderExtX11;
 
 use crate::remote::{self, Command};
@@ -67,6 +68,7 @@ pub fn run(config_path: PathBuf, start: bool) -> Result<()> {
             .with_mouse_passthrough(true),
         // The overlay is placed from our own preferences.
         persist_window: false,
+        #[cfg(target_os = "linux")]
         event_loop_builder: Some(Box::new(|builder| {
             // Wayland gives applications no way to stay above other windows or
             // to choose where they appear, and an overlay needs both. X11 (via
@@ -539,10 +541,7 @@ impl State {
             ui.colored_label(Color32::from_rgb(240, 120, 110), problem);
         }
         if !self.fonts_ok {
-            ui.colored_label(
-                AMBER,
-                "한글 글꼴을 찾지 못했습니다 (fonts-noto-cjk 설치 필요).",
-            );
+            ui.colored_label(AMBER, fonts::MISSING);
         }
 
         ui.separator();
@@ -944,13 +943,22 @@ fn open_config(path: &Path) {
     open(path);
 }
 
+/// Shows a folder in the file manager, or a file in whatever the desktop
+/// opens it with.
 fn open(path: &Path) {
     let _ = std::fs::create_dir_all(if path.extension().is_some() {
         path.parent().unwrap_or(path)
     } else {
         path
     });
-    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    // Explorer opens a file as a double-click on it would, and asks what to
+    // open it with if nothing is set for its kind.
+    let opener = if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(opener).arg(path).spawn();
 }
 
 #[cfg(test)]

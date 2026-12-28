@@ -5,7 +5,6 @@
 //! asks for 16 kHz mono float.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -13,40 +12,14 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
-use kikoeru_core::audio::{AudioChoice, AudioKind, AudioSource, SAMPLE_RATE, Stopper};
+use kikoeru_core::audio::{AudioChoice, AudioSource, SAMPLE_RATE, Stopper};
 use kikoeru_core::config::EngineSpec;
 use kikoeru_core::registry::BuildContext;
 use pipewire as pw;
 use pw::properties::properties;
 use pw::spa;
-use serde::Deserialize;
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Params {
-    /// What to listen to.
-    #[serde(default)]
-    capture: Capture,
-    /// Name or serial of the device node. Unset or empty: the system default
-    /// device, whichever that is when capture starts.
-    target: Option<String>,
-}
-
-impl Params {
-    fn target(&self) -> Option<&str> {
-        self.target.as_deref().filter(|target| !target.is_empty())
-    }
-}
-
-#[derive(Deserialize, Default, Clone, Copy, PartialEq)]
-#[serde(rename_all = "lowercase")]
-enum Capture {
-    /// What an output device is playing.
-    #[default]
-    Output,
-    /// A microphone or other input device.
-    Input,
-}
+use crate::capture::{Capture, Devices, Params};
 
 pub fn build(spec: &EngineSpec, _ctx: &BuildContext<'_>) -> Result<Box<dyn AudioSource>> {
     let params: Params = spec.params()?;
@@ -269,57 +242,6 @@ pub fn choices() -> Result<Vec<AudioChoice>> {
     Ok(devices.choices())
 }
 
-/// The audio devices PipeWire knows, as (node name, name for people).
-#[derive(Default)]
-struct Devices {
-    outputs: Vec<(String, String)>,
-    inputs: Vec<(String, String)>,
-    /// Node names of the system defaults.
-    default_output: Option<String>,
-    default_input: Option<String>,
-}
-
-impl Devices {
-    fn choices(mut self) -> Vec<AudioChoice> {
-        let mut choices = Vec::new();
-        for (kind, capture, devices, default) in [
-            (
-                AudioKind::Output,
-                "output",
-                &mut self.outputs,
-                &self.default_output,
-            ),
-            (
-                AudioKind::Input,
-                "input",
-                &mut self.inputs,
-                &self.default_input,
-            ),
-        ] {
-            if devices.is_empty() {
-                continue;
-            }
-            devices.sort_by(|a, b| a.1.cmp(&b.1));
-            let choice = |system_default, name: &str, target: &str| AudioChoice {
-                kind,
-                system_default,
-                name: name.to_string(),
-                settings: BTreeMap::from([
-                    ("capture".to_string(), capture.to_string()),
-                    ("target".to_string(), target.to_string()),
-                ]),
-            };
-            let current = devices
-                .iter()
-                .find(|(node, _)| Some(node) == default.as_ref())
-                .map_or("", |(_, name)| name.as_str());
-            choices.push(choice(true, current, ""));
-            choices.extend(devices.iter().map(|(node, name)| choice(false, name, node)));
-        }
-        choices
-    }
-}
-
 /// Connects to PipeWire just long enough to list its audio devices.
 fn scan() -> Result<Devices> {
     pw::init();
@@ -447,66 +369,6 @@ fn default_node(value: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn settings(capture: &str, target: &str) -> BTreeMap<String, String> {
-        BTreeMap::from([
-            ("capture".to_string(), capture.to_string()),
-            ("target".to_string(), target.to_string()),
-        ])
-    }
-
-    #[test]
-    fn default_device_comes_first_and_names_what_it_stands_for() {
-        let devices = Devices {
-            outputs: vec![
-                ("hdmi".into(), "Monitor speakers".into()),
-                ("analog".into(), "Headphones".into()),
-            ],
-            inputs: vec![("mic".into(), "USB microphone".into())],
-            default_output: Some("hdmi".into()),
-            default_input: None,
-        };
-        let choices = devices.choices();
-        let summary: Vec<_> = choices
-            .iter()
-            .map(|c| (c.kind, c.system_default, c.name.as_str()))
-            .collect();
-        assert_eq!(
-            summary,
-            [
-                (AudioKind::Output, true, "Monitor speakers"),
-                (AudioKind::Output, false, "Headphones"),
-                (AudioKind::Output, false, "Monitor speakers"),
-                (AudioKind::Input, true, ""),
-                (AudioKind::Input, false, "USB microphone"),
-            ]
-        );
-        assert_eq!(choices[0].settings, settings("output", ""));
-        assert_eq!(choices[1].settings, settings("output", "analog"));
-        assert_eq!(choices[4].settings, settings("input", "mic"));
-    }
-
-    #[test]
-    fn a_kind_without_devices_offers_nothing() {
-        let devices = Devices {
-            outputs: vec![("analog".into(), "Headphones".into())],
-            ..Devices::default()
-        };
-        assert!(
-            devices
-                .choices()
-                .iter()
-                .all(|c| c.kind == AudioKind::Output)
-        );
-    }
-
-    #[test]
-    fn empty_target_means_the_system_default() {
-        let params: Params = toml::from_str("capture = \"input\"\ntarget = \"\"").unwrap();
-        assert_eq!(params.target(), None);
-        let params: Params = toml::from_str("target = \"analog\"").unwrap();
-        assert_eq!(params.target(), Some("analog"));
-    }
 
     #[test]
     fn default_node_reads_the_metadata_value() {
