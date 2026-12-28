@@ -4,8 +4,8 @@
 
 Live Korean subtitles for whatever your computer is playing. Kikoeru listens to the sound of a
 video, a stream or a call, recognizes the English or Japanese speech, translates it with a language
-model running on your own machine, and shows the result as subtitles over the screen. For Linux.
-Built with Rust, whisper.cpp, llama.cpp and egui.
+model running on your own machine, and shows the result as subtitles over the screen. For Linux
+and Windows. Built with Rust, whisper.cpp, llama.cpp and egui.
 
 <img src="docs/images/overlay.png" width="900" alt="A subtitle with the original sentence above its Korean translation">
 
@@ -16,16 +16,23 @@ heard".
 ## Quick start
 
 Kikoeru runs on 64-bit Linux with PipeWire (Ubuntu 24.04 or newer; Ubuntu 26.04 with GNOME is what
-it is developed and tested on). It wants:
+it is developed and tested on) and on 64-bit Windows 10 and 11. On either it wants:
 
 - A graphics card with Vulkan and about 6 GB of free memory for the default profile. Without one it
   still runs, on the processor, but falls behind the speech.
 - `llama-server` from [llama.cpp](https://github.com/ggml-org/llama.cpp), which does the
-  translating. On Ubuntu 26.04: `sudo apt install llama.cpp-tools libggml0-backend-vulkan`.
-  Elsewhere, take a build from llama.cpp's releases and put `llama-server` on your `PATH`
-  (or name it in the settings, see [Settings](#settings)).
+  translating. How to get it is below, for each system.
 - About 4 GB of disk for the models of the default profile. They are downloaded the first time you
   press Start.
+- A processor with AVX2 (most PCs from 2013 on), for the release builds.
+
+To build it yourself, see [Building from source](#building-from-source).
+
+### Linux
+
+- `llama-server`: on Ubuntu 26.04, `sudo apt install llama.cpp-tools libggml0-backend-vulkan`.
+  Elsewhere, take a build from llama.cpp's releases and put `llama-server` on your `PATH`
+  (or name it in the settings, see [Settings](#settings)).
 - A Korean font. Ubuntu has one; otherwise `sudo apt install fonts-noto-cjk`.
 
 Download `kikoeru-<version>-x86_64-linux.tar.gz` from
@@ -37,10 +44,26 @@ cd kikoeru-<version>
 ./kikoeru
 ```
 
-Release builds need glibc 2.39 or newer (Ubuntu 24.04 or newer), a processor with AVX2 (most PCs
-from 2013 on) and the system's PipeWire and Vulkan libraries (`libpipewire-0.3`, `libvulkan1`),
-which a desktop installation already has. To build it yourself, see
-[Building from source](#building-from-source).
+Release builds need glibc 2.39 or newer (Ubuntu 24.04 or newer) and the system's PipeWire and
+Vulkan libraries (`libpipewire-0.3`, `libvulkan1`), which a desktop installation already has.
+
+### Windows
+
+- `llama-server`: `winget install llama.cpp` in a terminal. Or take a build from llama.cpp's
+  releases and unpack it into Kikoeru's folder, beside `kikoeru.exe`, or anywhere on your `PATH`.
+- A graphics driver with Vulkan, which those of NVIDIA, AMD and Intel are. It is what installs
+  `vulkan-1.dll`; Kikoeru does not start without that file.
+- The Microsoft Visual C++ Redistributable (x64), which most PCs have. If Windows says that
+  `VCRUNTIME140.dll` or `MSVCP140.dll` is missing, install it from
+  <https://aka.ms/vs/17/release/vc_redist.x64.exe>.
+
+Download `kikoeru-<version>-x86_64-windows.zip` from
+[Releases](https://github.com/desafin/Kikoeru/releases), unpack it, and start `kikoeru.exe` in the
+`kikoeru-<version>` folder. `DirectML.dll` has to stay beside it. The program is not signed, so
+Windows may ask before it runs something downloaded ("Windows protected your PC": **More info**,
+then **Run anyway**).
+
+Release builds need Windows 10 version 2004 or newer, or Windows 11.
 
 ## The first five minutes
 
@@ -97,9 +120,9 @@ subtitles fall behind.
 ## Settings
 
 What the window offers is saved by itself. Everything else is in
-`~/.config/kikoeru/config.toml` (**설정 파일** opens it). The file is laid over the built-in
-settings, so it needs only what you change; `kikoeru default-config` prints the built-in ones with
-their comments.
+`~/.config/kikoeru/config.toml`, on Windows `%APPDATA%\kikoeru\config.toml` (**설정 파일** opens
+it). The file is laid over the built-in settings, so it needs only what you change;
+`kikoeru default-config` prints the built-in ones with their comments.
 
 ```toml
 profile = "fast"            # the profile selected at first
@@ -129,7 +152,9 @@ translator = "my-model"
 ```
 
 Models named as `hf:<owner>/<repository>/<file>` or as an `https://` address are downloaded on first
-use into `~/.local/share/kikoeru/models`; a path is used as it is.
+use into `~/.local/share/kikoeru/models`, on Windows `%LOCALAPPDATA%\kikoeru\models`; a path is
+used as it is. Write Windows paths in single quotes, where a backslash is just a backslash:
+`binary = 'C:\llama.cpp\llama-server.exe'`.
 
 ## Command line
 
@@ -145,7 +170,8 @@ use into `~/.local/share/kikoeru/models`; a path is used as it is.
 | `kikoeru remote start` / `stop` / `quit` | Starts or stops listening, or closes the window |
 | `kikoeru remote screenshot [dir]` | Saves a picture of both windows and prints the files' paths |
 
-`--config <file>` uses another settings file with any of them.
+`--config <file>` uses another settings file with any of them. On Windows, type them in a terminal
+opened in Kikoeru's folder, as `.\kikoeru devices`.
 
 ## How it is put together
 
@@ -156,7 +182,7 @@ is a stream of events that the window, the terminal and the log each read.
 | Crate | |
 |---|---|
 | `crates/core` | The stage traits, the sentence cutter, the pipeline, the settings. Knows no model |
-| `crates/engines` | The stages themselves: PipeWire and WAV input, Silero VAD, whisper.cpp, `llama-server` and OpenAI-compatible translators, model downloads |
+| `crates/engines` | The stages themselves: PipeWire (Linux), WASAPI (Windows) and WAV input, Silero VAD, whisper.cpp, `llama-server` and OpenAI-compatible translators, model downloads |
 | `crates/app` | The windows and the command line |
 
 A new backend implements one trait and registers under a name in `crates/engines/src/lib.rs`; the
@@ -173,6 +199,21 @@ cargo build --release
 ./target/release/kikoeru
 ```
 
+On Windows, with Visual Studio 2022 or its Build Tools ("Desktop development with C++"), CMake,
+[rustup](https://rustup.rs) and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home), in
+PowerShell:
+
+```powershell
+$env:CARGO_TARGET_DIR = "C:\kt"
+cargo build --release
+C:\kt\release\kikoeru.exe
+```
+
+The short build folder keeps the build of whisper.cpp under Windows' limit of 260 characters for a
+path. [`packaging/build-deps-windows.txt`](packaging/build-deps-windows.txt) says what each tool is
+for, and `packaging/setup-build-env.sh` installs the Vulkan SDK that CI builds with. The scripts
+run in Git Bash, which comes with Git for Windows.
+
 The default build uses the graphics card through Vulkan, which works with NVIDIA, AMD and Intel
 drivers. `cargo build --release --no-default-features` builds for the processor only, and
 `--no-default-features --features cuda` for NVIDIA's CUDA (needs the CUDA toolkit; not built by CI).
@@ -181,10 +222,12 @@ drivers. `cargo build --release --no-default-features` builds for the processor 
 
 ## Limitations
 
-- Linux on x64 only. Developed on Ubuntu 26.04 with GNOME on Wayland; other desktops are untested.
-- The windows run through XWayland (X11), because Wayland gives a program no way to stay above
-  other windows or to choose where it appears. Whether the subtitles stay above a full-screen video
-  is up to the desktop.
+- Linux and Windows on x64 only. Developed on Ubuntu 26.04 with GNOME on Wayland; other desktops
+  are untested. The Windows version is new and has been tried far less.
+- On Linux the windows run through XWayland (X11), because Wayland gives a program no way to stay
+  above other windows or to choose where it appears. Whether the subtitles stay above a full-screen
+  video is up to the desktop.
+- On Windows a console window flashes up when Kikoeru is started from Explorer.
 - The interface is in Korean only.
 - Subtitles follow the speech by a second or more: a sentence is translated when the speaker
   pauses.

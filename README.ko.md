@@ -3,7 +3,7 @@
 [English](README.md)
 
 컴퓨터에서 나는 소리에 실시간으로 한국어 자막을 붙인다. 영상, 방송, 통화의 소리를 듣고 영어·일본어 음성을
-인식한 뒤, 내 컴퓨터에서 도는 언어 모델로 번역해 화면 위에 자막으로 띄운다. Linux용.
+인식한 뒤, 내 컴퓨터에서 도는 언어 모델로 번역해 화면 위에 자막으로 띄운다. Linux 와 Windows 용.
 Rust, whisper.cpp, llama.cpp, egui로 만들었다.
 
 <img src="docs/images/overlay.png" width="900" alt="원문 아래에 한국어 번역이 나온 자막">
@@ -13,16 +13,23 @@ Rust, whisper.cpp, llama.cpp, egui로 만들었다.
 
 ## 빠른 시작
 
-Kikoeru 는 PipeWire 를 쓰는 64비트 Linux 에서 돈다(Ubuntu 24.04 이상. 개발과 확인은 Ubuntu 26.04 의
-GNOME 에서 한다). 필요한 것:
+Kikoeru 는 PipeWire 를 쓰는 64비트 Linux(Ubuntu 24.04 이상. 개발과 확인은 Ubuntu 26.04 의 GNOME 에서
+한다)와 64비트 Windows 10·11 에서 돈다. 어느 쪽이든 필요한 것:
 
 - Vulkan 을 지원하는 그래픽 카드와, 기본 프로필 기준 약 6GB 의 빈 그래픽 메모리. 없어도 프로세서로 돌지만
   말을 따라가지 못한다.
-- 번역을 맡는 [llama.cpp](https://github.com/ggml-org/llama.cpp) 의 `llama-server`.
-  Ubuntu 26.04: `sudo apt install llama.cpp-tools libggml0-backend-vulkan`.
+- 번역을 맡는 [llama.cpp](https://github.com/ggml-org/llama.cpp) 의 `llama-server`. 받는 방법은 아래에
+  시스템별로 적었다.
+- 기본 프로필의 모델이 차지하는 약 4GB 의 디스크. 처음 시작을 누를 때 받는다.
+- 릴리스 빌드는 AVX2 를 지원하는 프로세서(대개 2013년 이후의 PC).
+
+직접 빌드하려면 [소스에서 빌드](#소스에서-빌드)를 본다.
+
+### Linux
+
+- `llama-server`: Ubuntu 26.04 에서는 `sudo apt install llama.cpp-tools libggml0-backend-vulkan`.
   다른 배포판에서는 llama.cpp 릴리스의 빌드를 받아 `llama-server` 를 `PATH` 에 두거나, 설정 파일에 경로를
   적는다([설정](#설정)).
-- 기본 프로필의 모델이 차지하는 약 4GB 의 디스크. 처음 시작을 누를 때 받는다.
 - 한글 글꼴. Ubuntu 에는 이미 있다. 없으면 `sudo apt install fonts-noto-cjk`.
 
 [Releases](https://github.com/desafin/Kikoeru/releases)에서 `kikoeru-<버전>-x86_64-linux.tar.gz` 를
@@ -34,9 +41,24 @@ cd kikoeru-<버전>
 ./kikoeru
 ```
 
-릴리스 빌드는 glibc 2.39 이상(Ubuntu 24.04 이상), AVX2 를 지원하는 프로세서(대개 2013년 이후의 PC),
-시스템의 PipeWire·Vulkan 라이브러리(`libpipewire-0.3`, `libvulkan1`)가 필요하다. 라이브러리는 데스크톱으로
-설치한 시스템에 이미 있다. 직접 빌드하려면 [소스에서 빌드](#소스에서-빌드)를 본다.
+릴리스 빌드는 glibc 2.39 이상(Ubuntu 24.04 이상)과 시스템의 PipeWire·Vulkan 라이브러리
+(`libpipewire-0.3`, `libvulkan1`)가 필요하다. 라이브러리는 데스크톱으로 설치한 시스템에 이미 있다.
+
+### Windows
+
+- `llama-server`: 터미널에서 `winget install llama.cpp`. 또는 llama.cpp 릴리스의 빌드를 받아 Kikoeru 의
+  폴더(`kikoeru.exe` 옆)나 `PATH` 에 있는 폴더에 푼다.
+- Vulkan 을 지원하는 그래픽 드라이버. NVIDIA, AMD, Intel 의 드라이버가 그렇다. `vulkan-1.dll` 을 까는 것이
+  드라이버이고, 이 파일이 없으면 Kikoeru 는 뜨지 않는다.
+- Microsoft Visual C++ 재배포 가능 패키지(x64). 대부분의 PC 에 이미 있다. `VCRUNTIME140.dll` 이나
+  `MSVCP140.dll` 이 없다고 나오면 <https://aka.ms/vs/17/release/vc_redist.x64.exe> 를 설치한다.
+
+[Releases](https://github.com/desafin/Kikoeru/releases)에서 `kikoeru-<버전>-x86_64-windows.zip` 을 받아
+압축을 풀고, `kikoeru-<버전>` 폴더의 `kikoeru.exe` 를 실행한다. `DirectML.dll` 은 그 옆에 그대로 둔다.
+프로그램에 서명이 없어서, 내려받은 파일을 처음 실행할 때 Windows 가 물어볼 수 있다("Windows의 PC 보호":
+**추가 정보** → **실행**).
+
+릴리스 빌드는 Windows 10 버전 2004 이상 또는 Windows 11 이 필요하다.
 
 ## 첫 5분
 
@@ -87,9 +109,9 @@ GeForce RTX 3080 에서 한 문장에 드는 시간은 `fast` 가 인식 약 0.3
 
 ## 설정
 
-창에서 고른 것은 저절로 저장된다. 나머지는 모두 `~/.config/kikoeru/config.toml` 에 있다(**설정 파일** 이
-연다). 이 파일은 내장 설정 위에 덮이므로 바꾸는 것만 적으면 된다. 내장 설정 전체는
-`kikoeru default-config` 가 주석과 함께 보여 준다.
+창에서 고른 것은 저절로 저장된다. 나머지는 모두 `~/.config/kikoeru/config.toml`, Windows 에서는
+`%APPDATA%\kikoeru\config.toml` 에 있다(**설정 파일** 이 연다). 이 파일은 내장 설정 위에 덮이므로 바꾸는
+것만 적으면 된다. 내장 설정 전체는 `kikoeru default-config` 가 주석과 함께 보여 준다.
 
 ```toml
 profile = "fast"            # 처음에 고르는 프로필
@@ -119,7 +141,9 @@ translator = "my-model"
 ```
 
 `hf:<소유자>/<저장소>/<파일>` 이나 `https://` 주소로 적은 모델은 처음 쓸 때
-`~/.local/share/kikoeru/models` 에 받는다. 경로로 적으면 그 파일을 그대로 쓴다.
+`~/.local/share/kikoeru/models`, Windows 에서는 `%LOCALAPPDATA%\kikoeru\models` 에 받는다. 경로로 적으면
+그 파일을 그대로 쓴다. Windows 의 경로는 작은따옴표로 적는다. 그 안에서는 역슬래시가 그대로 역슬래시다:
+`binary = 'C:\llama.cpp\llama-server.exe'`.
 
 ## 명령줄
 
@@ -135,7 +159,8 @@ translator = "my-model"
 | `kikoeru remote start` / `stop` / `quit` | 듣기를 시작·정지하거나 창을 닫는다 |
 | `kikoeru remote screenshot [폴더]` | 두 창의 모습을 그림으로 저장하고 파일 경로를 출력한다 |
 
-어느 명령에나 `--config <파일>` 로 다른 설정 파일을 쓸 수 있다.
+어느 명령에나 `--config <파일>` 로 다른 설정 파일을 쓸 수 있다. Windows 에서는 Kikoeru 의 폴더에서 연
+터미널에 `.\kikoeru devices` 처럼 친다.
 
 ## 구조
 
@@ -145,7 +170,7 @@ translator = "my-model"
 | 크레이트 | |
 |---|---|
 | `crates/core` | 단계 트레이트, 문장 끊기, 파이프라인, 설정. 모델에 대해서는 모른다 |
-| `crates/engines` | 실제 단계들: PipeWire 와 WAV 입력, Silero VAD, whisper.cpp, `llama-server` 와 OpenAI 호환 번역기, 모델 내려받기 |
+| `crates/engines` | 실제 단계들: PipeWire(Linux)·WASAPI(Windows)·WAV 입력, Silero VAD, whisper.cpp, `llama-server` 와 OpenAI 호환 번역기, 모델 내려받기 |
 | `crates/app` | 창과 명령줄 |
 
 새 백엔드는 트레이트 하나를 구현하고 `crates/engines/src/lib.rs` 에 이름을 등록한다. 그러면 설정 파일에서
@@ -162,6 +187,22 @@ cargo build --release
 ./target/release/kikoeru
 ```
 
+Windows 에서는 Visual Studio 2022 나 그 Build Tools("C++를 사용한 데스크톱 개발"), CMake,
+[rustup](https://rustup.rs), [Vulkan SDK](https://vulkan.lunarg.com/sdk/home) 가 깔려 있으면,
+PowerShell 에서:
+
+```powershell
+$env:CARGO_TARGET_DIR = "C:\kt"
+cargo build --release
+C:\kt\release\kikoeru.exe
+```
+
+빌드 폴더를 짧게 잡는 것은 whisper.cpp 의 빌드가 Windows 의 경로 길이 제한(260자)에 걸리지 않게 하기
+위해서다. 도구마다 무엇에 쓰이는지는
+[`packaging/build-deps-windows.txt`](packaging/build-deps-windows.txt) 에 있고,
+`packaging/setup-build-env.sh` 는 CI 가 쓰는 Vulkan SDK 를 깐다. 스크립트는 Git for Windows 에 딸린
+Git Bash 에서 돌린다.
+
 기본 빌드는 Vulkan 으로 그래픽 카드를 쓴다. NVIDIA, AMD, Intel 드라이버에서 된다.
 `cargo build --release --no-default-features` 는 프로세서만 쓰는 빌드, `--no-default-features --features cuda`
 는 NVIDIA CUDA 빌드다(CUDA 툴킷이 필요하고, CI 에서는 빌드하지 않는다). `scripts/check.sh` 는 CI 와 같은
@@ -169,9 +210,11 @@ cargo build --release
 
 ## 알려진 한계
 
-- x64 의 Linux 만 지원한다. Ubuntu 26.04 의 GNOME Wayland 에서 개발했고, 다른 데스크톱은 확인하지 않았다.
-- 창은 XWayland(X11)로 뜬다. Wayland 는 프로그램이 다른 창 위에 머물거나 뜰 자리를 정할 방법을 주지 않기
-  때문이다. 전체 화면 영상 위에도 자막이 남는지는 데스크톱에 달려 있다.
+- x64 의 Linux 와 Windows 만 지원한다. Ubuntu 26.04 의 GNOME Wayland 에서 개발했고, 다른 데스크톱은
+  확인하지 않았다. Windows 판은 새로 생긴 것이라 써 본 정도가 훨씬 적다.
+- Linux 에서 창은 XWayland(X11)로 뜬다. Wayland 는 프로그램이 다른 창 위에 머물거나 뜰 자리를 정할 방법을
+  주지 않기 때문이다. 전체 화면 영상 위에도 자막이 남는지는 데스크톱에 달려 있다.
+- Windows 에서 탐색기로 실행하면 콘솔 창이 잠깐 떴다 사라진다.
 - 인터페이스는 한국어뿐이다.
 - 자막은 말보다 1초 넘게 늦다. 말이 멈춘 뒤에 그 문장을 번역한다.
 - 기본 번역 모델은 작다. 큰 모델보다 이름과 끊긴 문장을 자주 틀린다.

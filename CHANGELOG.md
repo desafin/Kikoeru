@@ -8,6 +8,12 @@ All notable changes to Kikoeru are listed here. The format follows
 
 The first version.
 
+### Linux and Windows
+
+- Bundles for 64-bit Linux (`.tar.gz`) and for 64-bit Windows 10 and 11 (`.zip`). The sound comes
+  from PipeWire on Linux and from WASAPI on Windows; `engine = "system"` in the settings is
+  whichever of the two the system has.
+
 ### Subtitles
 
 - Kikoeru listens to what the computer is playing (or to a microphone), recognizes English,
@@ -26,8 +32,9 @@ The first version.
   before; the default) and `max` (a larger translator, for cards with 12 GB or more).
 - Speech recognition by whisper.cpp on the graphics card through Vulkan; translation by a model
   that llama.cpp's `llama-server` runs, or by any OpenAI-compatible server.
-- Models are entries in `~/.config/kikoeru/config.toml` and are downloaded on first use. A glossary
-  fixes how chosen terms are translated.
+- Models are entries in `~/.config/kikoeru/config.toml` (on Windows
+  `%APPDATA%\kikoeru\config.toml`) and are downloaded on first use. A glossary fixes how chosen
+  terms are translated.
 
 ### Command line
 
