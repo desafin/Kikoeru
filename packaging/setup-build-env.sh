@@ -67,7 +67,7 @@ download() {
 
 setup_windows() {
     local tool sdk system32 runtime
-    for tool in cmake rustup curl sha256sum unzip cygpath; do
+    for tool in cmake rustup curl sha256sum cygpath; do
         command -v "$tool" >/dev/null 2>&1 \
             || fail "$tool is missing (see packaging/build-deps-windows.txt)"
     done
@@ -105,7 +105,9 @@ setup_windows() {
         fi
         download vulkan-runtime VulkanRT-X64-VERSION-Components.zip
         mkdir -p "$runtime"
-        unzip -q -j -o "$downloaded" '*/x64/vulkan-1.dll' -d "$runtime"
+        # With Windows' own tar, which reads zip files; Git Bash has no unzip.
+        "$system32/tar.exe" -xf "$(cygpath -w "$downloaded")" -C "$(cygpath -w "$runtime")" \
+            --strip-components 2 "VulkanRT-X64-$version-Components/x64/vulkan-1.dll"
         [ -e "$runtime/vulkan-1.dll" ] || fail "$(basename "$downloaded") has no x64/vulkan-1.dll"
         export PATH="$runtime:$PATH"
         if [ -n "${GITHUB_PATH:-}" ]; then
