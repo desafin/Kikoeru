@@ -1,0 +1,4 @@
+# The same line endings in every checkout. The shell scripts do not run in Git Bash on Windows
+# with CRLF, and the files that are compared or built into the program must not differ either.
+* text=auto eol=lf
+*.png binary

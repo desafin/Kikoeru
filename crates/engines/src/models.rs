@@ -43,7 +43,7 @@ impl ModelStore {
             .or_else(|| reference.strip_prefix("http://"))
         {
             let rest = rest.split(['?', '#']).next().unwrap_or(rest);
-            let relative = Path::new("url").join(rest);
+            let relative = Path::new("url").join(as_file_names(rest));
             Ok((
                 self.root.join(safe_relative(&relative)?),
                 Some(reference.to_string()),
@@ -65,6 +65,15 @@ impl ModelResolver for ModelStore {
         };
         download(&url, &path, status).with_context(|| format!("cannot download {url}"))?;
         Ok(path)
+    }
+}
+
+/// The host and path of a URL as folder and file names. Windows forbids some
+/// characters a URL may have: the `:` before a port, for one.
+fn as_file_names(url_path: &str) -> String {
+    match cfg!(windows) {
+        true => url_path.replace([':', '*', '"', '<', '>', '|'], "_"),
+        false => url_path.to_string(),
     }
 }
 

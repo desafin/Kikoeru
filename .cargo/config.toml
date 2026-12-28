@@ -1,0 +1,5 @@
+# For builds on Windows, where aws-lc-sys (the TLS behind model downloads) wants the NASM
+# assembler: when NASM is not installed, use the objects the crate ships instead of stopping.
+# Nothing else reads this.
+[env]
+AWS_LC_SYS_PREBUILT_NASM = "1"

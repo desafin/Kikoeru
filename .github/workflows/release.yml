@@ -1,11 +1,12 @@
-# Builds the release bundle. On a pushed tag v<version> the build job checks that the tag matches
-# the version in Cargo.toml and that CHANGELOG.md has a dated section for it, and `ci-passed` waits
-# for the CI run (ci.yml) of the tagged commit on main and fails unless it passed: the gate (fmt,
-# clippy, test) is not run again here (docs/RELEASING.md). `publish` then makes the GitHub release
-# with the bundle and SHA256SUMS. Run by hand (workflow_dispatch) it only builds and keeps the
-# bundle as a workflow artifact.
+# Builds the release bundles, one for Linux and one for Windows. On a pushed tag v<version> the
+# Linux build job checks that the tag matches the version in Cargo.toml and that CHANGELOG.md has a
+# dated section for it, and `ci-passed` waits for the CI run (ci.yml) of the tagged commit on main
+# and fails unless it passed: the gate (fmt, clippy, test) is not run again here
+# (docs/RELEASING.md). `publish` then makes the GitHub release with the bundles and SHA256SUMS.
+# Run by hand (workflow_dispatch) it only builds and keeps the bundles as workflow artifacts.
 #
-# The bundle is built on Ubuntu 24.04 so that it runs there and on anything newer (glibc 2.39).
+# The Linux bundle is built on Ubuntu 24.04 so that it runs there and on anything newer
+# (glibc 2.39).
 name: Release
 
 on:
@@ -20,8 +21,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-    name: Build the bundle
+  build-linux:
+    name: Build the Linux bundle
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -63,6 +64,40 @@ jobs:
             notes/
           if-no-files-found: error
 
+  build-windows:
+    name: Build the Windows bundle
+    runs-on: windows-2025
+    timeout-minutes: 90
+    # Git Bash, which the scripts are written for.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the Vulkan SDK and the Rust toolchain
+        run: packaging/setup-build-env.sh
+
+      - name: Read the version
+        id: version
+        run: echo "version=$(packaging/version.sh)" >>"$GITHUB_OUTPUT"
+
+      # Windows stops at paths of 260 characters, and CMake's build of whisper.cpp inside cargo's
+      # build folder goes beyond that from the checkout. Build two folders up instead (D:\a\t).
+      - name: Build in a folder with a short path
+        run: echo "CARGO_TARGET_DIR=$(cd ../.. && pwd -W)/t" >>"$GITHUB_ENV"
+
+      # A release is built from scratch, without the cache.
+      - name: scripts/package.sh
+        run: scripts/package.sh
+
+      - name: Keep the bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: kikoeru-${{ steps.version.outputs.version }}-windows
+          path: dist/
+          if-no-files-found: error
+
   # The gate ran in ci.yml on the commit when it was pushed to main; a release does not run it
   # again. Tag a commit of main: this job waits for its CI run and fails unless it passed.
   ci-passed:
@@ -83,25 +118,31 @@ jobs:
 
   publish:
     name: Publish the GitHub release
-    needs: [build, ci-passed]
+    needs: [build-linux, build-windows, ci-passed]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
     steps:
-      # One folder per artifact: kikoeru-<version>-linux/{dist,notes}.
+      # One folder per artifact: kikoeru-<version>-linux/{dist,notes} and kikoeru-<version>-windows,
+      # which holds what was in dist/ itself (an artifact of one folder has no folder inside).
       - uses: actions/download-artifact@v8
         with:
           path: artifact
 
+      # Each bundle against the checksum made beside it, then all of them against one SHA256SUMS.
       - name: Check the files against their checksums
         run: |
           set -euo pipefail
           ls -lR artifact
           mkdir release
-          (cd artifact/*-linux/dist && sha256sum -c SHA256SUMS)
-          cp artifact/*-linux/dist/* release/
+          for dist in artifact/*-linux/dist artifact/*-windows; do
+            (cd "$dist" && sha256sum -c SHA256SUMS)
+            cat "$dist/SHA256SUMS" >>release/SHA256SUMS
+            find "$dist" -maxdepth 1 -type f ! -name SHA256SUMS -exec cp {} release/ \;
+          done
+          (cd release && sha256sum -c SHA256SUMS)
           cp artifact/*-linux/notes/release-notes.md release-notes.md
 
       - name: Create the release

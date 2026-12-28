@@ -15,10 +15,11 @@ target_language = "ko"
 
 # ---------------------------------------------------------------- capture ----
 
+# "system" is the sound of this computer: PipeWire on Linux, WASAPI on Windows.
 [audio]
-engine = "pipewire"
+engine = "system"
 # capture = "output"       # "output": what a device is playing; "input": a microphone
-# target = "<node name>"   # unset or "": the system default device (see `kikoeru devices`)
+# target = "<device>"      # unset or "": the system default device (see `kikoeru devices`)
 
 [vad]
 engine = "silero"

@@ -1,0 +1,26 @@
+# What a Windows machine needs to build and test Kikoeru (default features) and to make the
+# release bundle. The scripts run in Git Bash, which comes with Git for Windows.
+#
+# Installed by hand (the GitHub runner has them already):
+#   - Visual Studio 2022 or its Build Tools with "Desktop development with C++": the compiler and
+#     linker for whisper.cpp and for Rust, and the Windows SDK.
+#   - CMake, on PATH: whisper-rs-sys builds whisper.cpp with it.
+#   - rustup (https://rustup.rs) with the MSVC toolchain, its default on Windows.
+#   - LLVM, optional: libclang for bindgen. Without it whisper-rs-sys uses the bindings it ships.
+#
+# Downloaded from https://sdk.lunarg.com by packaging/setup-build-env.sh and checked against the
+# SHA-256 given here. One per line: name, version, checksum.
+
+# Vulkan headers, vulkan-1.lib and glslc: whisper.cpp's GPU backend (the default `vulkan`
+# feature) and the compiler for its shaders. Not downloaded when VULKAN_SDK names one already.
+#
+# Not the newest, on purpose. whisper.cpp 1.8.3, which whisper-rs-sys 0.15.0 builds, has a shader
+# (copy_to_quant.comp) that includes rte.glsl twice, and the glslc of SDK 1.4.370.0 refuses the
+# result: "RoundingModeRTE execution mode must not be specified multiple times". 1.4.313.2 is the
+# SDK llama.cpp built these same shaders with for Windows. A newer SDK can come back with a
+# whisper-rs-sys whose ggml has llama.cpp's change #21572, which took that include out.
+vulkan-sdk 1.4.313.2 34a921d951858274ca8e470e9d0a3b7624db41216b3908ccea9f73c8a1b7500e
+# vulkan-1.dll, which the executables (the tests too) load when they start. A graphics driver
+# brings it, and so does the SDK's installer; this is for a machine that has neither. Its version
+# does not have to be the SDK's.
+vulkan-runtime 1.4.370.0 c6da9e9a9cd77302e93fa4d1c5e1bbe7587abad80108d5dbebebe0d9ee9dd82f

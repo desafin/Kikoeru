@@ -11,6 +11,7 @@
 mod fonts;
 mod overlay;
 mod screenshot;
+mod text;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -28,19 +29,19 @@ use kikoeru_core::config::Config;
 use kikoeru_core::event::Event;
 use kikoeru_engines::paths;
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "linux")]
 use winit::platform::x11::EventLoopBuilderExtX11;
 
 use crate::remote::{self, Command};
 use crate::session::{Session, Update};
 use crate::subtitles::Subtitles;
+use text::{Text, UiLanguage};
 
 /// Space left under the overlay when it is first placed.
 const DEFAULT_BOTTOM_MARGIN: f32 = 110.0;
 
-const LANGUAGES: &[(&str, &str)] = &[("auto", "자동 감지"), ("en", "영어"), ("ja", "일본어")];
-
-/// The audio source entry that leaves the choice to the configuration file.
-const CONFIGURED_SOURCE: &str = "설정 파일에 적힌 대로";
+/// The spoken languages on offer. The configuration file can name others.
+const LANGUAGES: &[&str] = &["auto", "en", "ja"];
 
 /// Below this peak the input counts as silent (about -50 dB).
 const AUDIBLE: f32 = 0.003;
@@ -67,6 +68,7 @@ pub fn run(config_path: PathBuf, start: bool) -> Result<()> {
             .with_mouse_passthrough(true),
         // The overlay is placed from our own preferences.
         persist_window: false,
+        #[cfg(target_os = "linux")]
         event_loop_builder: Some(Box::new(|builder| {
             // Wayland gives applications no way to stay above other windows or
             // to choose where they appear, and an overlay needs both. X11 (via
@@ -89,6 +91,8 @@ pub fn run(config_path: PathBuf, start: bool) -> Result<()> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
+    /// The language of the interface. Unset: the desktop's.
+    ui_language: Option<UiLanguage>,
     /// Profile to run. Unset: the configuration's default.
     profile: Option<String>,
     /// Spoken language. Unset: the configuration's setting.
@@ -115,7 +119,7 @@ pub struct Prefs {
 struct AudioPick {
     /// The audio engine the choice belongs to; it means nothing to another.
     engine: String,
-    /// What the choice was called when it was made.
+    /// The device's own name when it was chosen, to show once it is gone.
     label: String,
     /// Laid over the engine's configured settings.
     settings: BTreeMap<String, String>,
@@ -124,6 +128,7 @@ struct AudioPick {
 impl Default for Prefs {
     fn default() -> Self {
         Self {
+            ui_language: None,
             profile: None,
             language: None,
             show_overlay: true,
@@ -141,7 +146,8 @@ impl Default for Prefs {
 
 enum Phase {
     Idle,
-    Loading(String),
+    /// With what the session last said it is doing, once it has said so.
+    Loading(Option<String>),
     Listening(String),
     Stopping,
 }
@@ -159,6 +165,8 @@ struct State {
     /// The configuration as last loaded, or why it could not be.
     config: Result<Config, String>,
     prefs: Prefs,
+    /// The language of the desktop, for as long as none is chosen here.
+    system_language: UiLanguage,
     session: Option<Session>,
     phase: Phase,
     /// The most recent problem, shown until the next start.
@@ -181,8 +189,9 @@ struct State {
     level_at: Instant,
     /// When audible input last arrived, or listening began.
     heard_at: Instant,
-    /// Outcome of the last screenshot, written when its files are.
-    shot_note: Arc<Mutex<Option<String>>>,
+    /// Outcome of the last screenshot, written when its files are: the
+    /// folder they are in, or why there are none.
+    shot_note: Arc<Mutex<Option<Result<String, String>>>>,
 }
 
 impl App {
@@ -198,6 +207,7 @@ impl App {
             config: load_config(&config_path),
             config_path,
             prefs,
+            system_language: UiLanguage::of_system(),
             session: None,
             phase: Phase::Idle,
             problem: None,
@@ -267,6 +277,19 @@ impl App {
 }
 
 impl State {
+    /// The language the interface is in: the one chosen here, or else the
+    /// desktop's. English when there is no font to show Korean with.
+    fn language(&self) -> UiLanguage {
+        match self.fonts_ok {
+            true => self.prefs.ui_language.unwrap_or(self.system_language),
+            false => UiLanguage::English,
+        }
+    }
+
+    fn text(&self) -> &'static Text {
+        self.language().text()
+    }
+
     /// Asks the audio engine again what there is to listen to.
     fn refresh_audio_choices(&mut self) {
         self.audio_choices = self.config.as_ref().ok().and_then(|config| {
@@ -288,9 +311,9 @@ impl State {
         match &self.audio_choices {
             Some(Ok(choices)) => {
                 let configured = config.audio.has_settings();
-                current_audio(choices, self.audio_pick(config), configured).1
+                current_audio(choices, self.audio_pick(config), configured, self.text()).1
             }
-            _ => format!("설정 파일에서 지정 ({})", config.audio.engine),
+            _ => format!("{} ({})", self.text().set_in_file, config.audio.engine),
         }
     }
 
@@ -298,7 +321,10 @@ impl State {
     fn status(&self) -> String {
         let (state, detail) = match &self.phase {
             Phase::Idle => ("idle", ""),
-            Phase::Loading(message) => ("loading", message.as_str()),
+            Phase::Loading(message) => {
+                let message = message.as_deref().unwrap_or(self.text().starting);
+                ("loading", message)
+            }
             Phase::Listening(source) => ("listening", source.as_str()),
             Phase::Stopping => ("stopping", ""),
         };
@@ -380,7 +406,7 @@ impl State {
         self.problem = None;
         self.log_path = None;
         self.subtitles.clear();
-        self.phase = Phase::Loading("시작하는 중…".into());
+        self.phase = Phase::Loading(None);
         let ctx = ctx.clone();
         self.session = Some(Session::start(config, profile, move || {
             ctx.request_repaint_of(ViewportId::ROOT);
@@ -403,7 +429,7 @@ impl State {
             match update {
                 Update::Loading(message) => {
                     if !matches!(self.phase, Phase::Stopping) {
-                        self.phase = Phase::Loading(message);
+                        self.phase = Phase::Loading(Some(message));
                     }
                 }
                 Update::Listening { source, log } => {
@@ -490,12 +516,13 @@ impl State {
 
     fn controls(&mut self, ui: &mut Ui) {
         let running = self.session.is_some();
+        let t = self.text();
         ui.spacing_mut().item_spacing.y = 8.0;
 
         ui.horizontal(|ui| {
             let (label, color) = match running {
-                false => ("▶  시작", Color32::from_rgb(40, 120, 70)),
-                true => ("■  정지", Color32::from_rgb(150, 60, 55)),
+                false => (format!("▶  {}", t.start), Color32::from_rgb(40, 120, 70)),
+                true => (format!("■  {}", t.stop), Color32::from_rgb(150, 60, 55)),
             };
             let enabled = !matches!(self.phase, Phase::Stopping) && self.config.is_ok();
             let button = Button::new(RichText::new(label).size(18.0).color(Color32::WHITE))
@@ -508,25 +535,18 @@ impl State {
                 }
             }
             let status = match &self.phase {
-                Phase::Idle => RichText::new("대기 중").weak(),
-                Phase::Loading(message) => RichText::new(message),
+                Phase::Idle => RichText::new(t.idle).weak(),
+                Phase::Loading(message) => RichText::new(message.as_deref().unwrap_or(t.starting)),
                 Phase::Listening(_) => {
-                    level_meter(ui, self.shown_level());
-                    RichText::new("듣는 중").color(GREEN)
+                    level_meter(ui, self.shown_level(), t.input_level);
+                    RichText::new(t.listening).color(GREEN)
                 }
-                Phase::Stopping => RichText::new("정지하는 중…").weak(),
+                Phase::Stopping => RichText::new(t.stopping).weak(),
             };
             ui.add(Label::new(status).truncate());
         });
         if matches!(self.phase, Phase::Listening(_)) && self.heard_at.elapsed() > QUIET_HINT_AFTER {
-            ui.label(
-                RichText::new(
-                    "지금 들어오는 소리가 없습니다. 영상이 재생 중인데도 그렇다면 \
-                     아래 '들을 소리'를 바꿔 보세요.",
-                )
-                .color(AMBER)
-                .small(),
-            );
+            ui.label(RichText::new(t.no_sound).color(AMBER).small());
         }
         if matches!(self.phase, Phase::Loading(_)) {
             ui.add(
@@ -539,10 +559,7 @@ impl State {
             ui.colored_label(Color32::from_rgb(240, 120, 110), problem);
         }
         if !self.fonts_ok {
-            ui.colored_label(
-                AMBER,
-                "한글 글꼴을 찾지 못했습니다 (fonts-noto-cjk 설치 필요).",
-            );
+            ui.colored_label(AMBER, fonts::MISSING);
         }
 
         ui.separator();
@@ -553,12 +570,30 @@ impl State {
         self.history(ui);
     }
 
+    /// The language of the interface itself, each under its own name.
+    fn language_picker(&mut self, ui: &mut Ui) {
+        let current = self.language();
+        ComboBox::from_id_salt("ui-language")
+            .selected_text(current.name())
+            .show_ui(ui, |ui| {
+                for language in UiLanguage::ALL {
+                    if ui
+                        .selectable_label(language == current, language.name())
+                        .clicked()
+                    {
+                        self.prefs.ui_language = Some(language);
+                    }
+                }
+            });
+    }
+
     /// Choices that take effect at the next start.
     fn session_settings(&mut self, ui: &mut Ui, running: bool) {
+        let t = self.text();
         let Ok(config) = &self.config else {
-            ui.label("설정 파일을 읽을 수 없습니다. 고친 뒤 다시 시작하세요.");
-            if ui.button("설정 파일 열기").clicked() {
-                open_config(&self.config_path);
+            ui.label(t.config_unreadable);
+            if ui.button(t.open_config).clicked() {
+                open_config(&self.config_path, t);
             }
             return;
         };
@@ -579,22 +614,22 @@ impl State {
                 .num_columns(2)
                 .spacing([12.0, 8.0])
                 .show(ui, |ui| {
-                    ui.label("들을 소리");
+                    ui.label(t.source);
                     match &self.audio_choices {
                         None => {
                             ui.label(RichText::new(self.audio_label(config)).weak());
                         }
                         Some(Err(reason)) => {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new("장치 목록을 읽지 못했습니다").color(AMBER))
+                                ui.label(RichText::new(t.no_device_list).color(AMBER))
                                     .on_hover_text(reason);
-                                refresh_audio |= ui.small_button("다시 시도").clicked();
+                                refresh_audio |= ui.small_button(t.retry).clicked();
                             });
                         }
                         Some(Ok(choices)) => {
                             let pick = self.audio_pick(config);
                             let configured = config.audio.has_settings();
-                            let (selected, text) = current_audio(choices, pick, configured);
+                            let (selected, text) = current_audio(choices, pick, configured, t);
                             let combo = ComboBox::from_id_salt("audio")
                                 .selected_text(text)
                                 .width(300.0)
@@ -602,7 +637,7 @@ impl State {
                                 .show_ui(ui, |ui| {
                                     if configured
                                         && ui
-                                            .selectable_label(pick.is_none(), CONFIGURED_SOURCE)
+                                            .selectable_label(pick.is_none(), t.as_configured)
                                             .clicked()
                                     {
                                         chosen_audio = Some(None);
@@ -612,17 +647,17 @@ impl State {
                                         if group != Some(choice.kind) {
                                             group = Some(choice.kind);
                                             let heading = match choice.kind {
-                                                AudioKind::Output => "컴퓨터에서 나는 소리",
-                                                AudioKind::Input => "마이크 · 입력 장치",
+                                                AudioKind::Output => t.outputs,
+                                                AudioKind::Input => t.inputs,
                                             };
                                             ui.label(RichText::new(heading).weak().small());
                                         }
                                         let current = selected == Some(choice);
-                                        let label = choice_label(choice, true);
+                                        let label = choice_label(choice, true, t);
                                         if ui.selectable_label(current, label).clicked() {
                                             chosen_audio = Some(Some(AudioPick {
                                                 engine: config.audio.engine.clone(),
-                                                label: choice_label(choice, false),
+                                                label: choice.name.clone(),
                                                 settings: choice.settings.clone(),
                                             }));
                                         }
@@ -635,7 +670,7 @@ impl State {
                     }
                     ui.end_row();
 
-                    ui.label("프로필");
+                    ui.label(t.profile);
                     ui.horizontal(|ui| {
                         ComboBox::from_id_salt("profile")
                             .selected_text(&current)
@@ -647,21 +682,21 @@ impl State {
                                 }
                             });
                         let profile = &config.profiles[&current];
-                        let translator = profile.translator.as_deref().unwrap_or("번역 없음");
+                        let translator = profile.translator.as_deref().unwrap_or(t.no_translation);
                         ui.label(RichText::new(format!("{} → {translator}", profile.stt)).weak());
                     });
                     ui.end_row();
 
-                    ui.label("음성 언어");
+                    ui.label(t.spoken_language);
                     ComboBox::from_id_salt("language")
-                        .selected_text(language_label(&language))
+                        .selected_text(language_label(&language, t))
                         .show_ui(ui, |ui| {
-                            let known = LANGUAGES.iter().map(|(code, _)| *code);
-                            let extra = (!LANGUAGES.iter().any(|(code, _)| *code == language))
+                            let known = LANGUAGES.iter().copied();
+                            let extra = (!LANGUAGES.contains(&language.as_str()))
                                 .then_some(language.as_str());
                             for code in known.chain(extra) {
                                 if ui
-                                    .selectable_label(code == language, language_label(code))
+                                    .selectable_label(code == language, language_label(code, t))
                                     .clicked()
                                 {
                                     chosen_language = Some(code.to_string());
@@ -693,48 +728,53 @@ impl State {
 
     /// Choices that apply immediately.
     fn overlay_settings(&mut self, ui: &mut Ui) {
+        let t = self.text();
         ui.horizontal(|ui| {
-            ui.checkbox(&mut self.prefs.show_overlay, "자막 표시");
-            ui.checkbox(&mut self.prefs.show_source, "원문도 표시");
-            ui.toggle_value(&mut self.adjusting, "자막 위치 옮기기");
+            ui.checkbox(&mut self.prefs.show_overlay, t.show_subtitles);
+            ui.checkbox(&mut self.prefs.show_source, t.show_original);
+            ui.toggle_value(&mut self.adjusting, t.move_subtitles);
         });
         if self.adjusting {
-            ui.label(
-                RichText::new("화면의 자막 상자를 끌어서 옮긴 뒤, 버튼을 다시 눌러 고정하세요.")
-                    .weak()
-                    .small(),
-            );
+            ui.label(RichText::new(t.move_hint).weak().small());
         }
         egui::Grid::new("overlay")
             .num_columns(2)
             .spacing([12.0, 6.0])
             .show(ui, |ui| {
-                ui.label("글자 크기");
+                ui.label(t.text_size);
                 ui.add(Slider::new(&mut self.prefs.font_size, 18.0..=72.0).step_by(1.0));
                 ui.end_row();
-                ui.label("자막 폭");
+                ui.label(t.width);
                 ui.add(Slider::new(&mut self.prefs.overlay_width, 400.0..=2400.0).step_by(20.0));
                 ui.end_row();
-                ui.label("배경 진하기");
+                ui.label(t.background);
                 ui.add(Slider::new(&mut self.prefs.background, 0.0..=0.9).step_by(0.05));
                 ui.end_row();
-                ui.label("줄 수");
+                ui.label(t.lines);
                 ui.add(Slider::new(&mut self.prefs.max_lines, 1..=4));
                 ui.end_row();
-                ui.label("표시 시간(초)");
+                ui.label(t.linger);
                 ui.add(Slider::new(&mut self.prefs.linger_secs, 3.0..=30.0).step_by(1.0));
                 ui.end_row();
+                // Without a font for Korean there is one language to show the
+                // interface in, and nothing to choose.
+                if self.fonts_ok {
+                    ui.label(t.menu_language);
+                    self.language_picker(ui);
+                    ui.end_row();
+                }
             });
     }
 
     fn history(&mut self, ui: &mut Ui) {
+        let t = self.text();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("기록").strong());
+            ui.label(RichText::new(t.history).strong());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.small_button("설정 파일").clicked() {
-                    open_config(&self.config_path);
+                if ui.small_button(t.config_file).clicked() {
+                    open_config(&self.config_path, t);
                 }
-                if ui.small_button("로그 폴더").clicked() {
+                if ui.small_button(t.log_folder).clicked() {
                     let dir = match &self.log_path {
                         Some(file) => file.parent().map(Path::to_path_buf),
                         None => None,
@@ -742,37 +782,32 @@ impl State {
                     open(&dir.unwrap_or_else(|| self.log_dir()));
                 }
                 if ui
-                    .small_button("스크린샷")
-                    .on_hover_text("이 창과 자막 창의 모습을 그림 파일로 저장합니다")
+                    .small_button(t.screenshot)
+                    .on_hover_text(t.screenshot_hint)
                     .clicked()
                 {
                     let note = self.shot_note.clone();
                     let ctx = ui.ctx().clone();
                     self.screenshots(ui.ctx(), None, move |outcome| {
-                        let folder = |files: &[PathBuf]| {
+                        *note.lock() = Some(outcome.map(|files| {
                             let folder = files.first().and_then(|file| file.parent());
-                            folder.map(|dir| dir.display().to_string())
-                        };
-                        *note.lock() = Some(match outcome {
-                            Ok(files) => {
-                                format!("스크린샷 저장: {}", folder(&files).unwrap_or_default())
-                            }
-                            Err(reason) => format!("스크린샷 실패: {reason}"),
-                        });
+                            folder.map_or_else(String::new, |dir| dir.display().to_string())
+                        }));
                         ctx.request_repaint_of(controls_id());
                     });
                 }
             });
         });
-        if let Some(note) = &*self.shot_note.lock() {
+        if let Some(outcome) = &*self.shot_note.lock() {
+            let note = match outcome {
+                Ok(folder) => format!("{}: {folder}", t.screenshot_saved),
+                Err(reason) => format!("{}: {reason}", t.screenshot_failed),
+            };
             ui.label(RichText::new(note).weak().small());
         }
         if let Some(log) = &self.log_path {
-            ui.label(
-                RichText::new(format!("저장 위치: {}", log.display()))
-                    .weak()
-                    .small(),
-            );
+            let note = format!("{}: {}", t.log_saved_to, log.display());
+            ui.label(RichText::new(note).weak().small());
         }
         ScrollArea::vertical()
             .auto_shrink(false)
@@ -811,6 +846,7 @@ impl eframe::App for App {
                 &state.subtitles,
                 &state.prefs,
                 state.adjusting,
+                state.text().placeholder,
                 Instant::now(),
             );
             if state.session.is_some() {
@@ -823,7 +859,7 @@ impl eframe::App for App {
             .with_title("Kikoeru")
             .with_app_id("kikoeru")
             .with_inner_size([470.0, 700.0])
-            .with_min_inner_size([420.0, 440.0]);
+            .with_min_inner_size([450.0, 440.0]);
         let state = self.state.clone();
         ctx.show_viewport_deferred(controls_id(), controls, move |ui, _| {
             let ctx = ui.ctx().clone();
@@ -866,10 +902,10 @@ fn controls_id() -> ViewportId {
 
 /// What to call an audio source: within its group of the list (`grouped`),
 /// or standing alone.
-fn choice_label(choice: &AudioChoice, grouped: bool) -> String {
+fn choice_label(choice: &AudioChoice, grouped: bool, t: &Text) -> String {
     let (default, kind) = match choice.kind {
-        AudioKind::Output => ("기본 출력 장치", "출력 장치"),
-        AudioKind::Input => ("기본 입력 장치", "입력 장치"),
+        AudioKind::Output => (t.default_output, t.output),
+        AudioKind::Input => (t.default_input, t.input),
     };
     match (choice.system_default, choice.name.is_empty()) {
         (true, true) => default.to_string(),
@@ -886,6 +922,7 @@ fn current_audio<'a>(
     choices: &'a [AudioChoice],
     pick: Option<&AudioPick>,
     configured: bool,
+    t: &Text,
 ) -> (Option<&'a AudioChoice>, String) {
     let selected = match pick {
         Some(pick) => choices.iter().find(|c| c.settings == pick.settings),
@@ -895,16 +932,16 @@ fn current_audio<'a>(
             .find(|c| c.kind == AudioKind::Output && c.system_default),
     };
     let text = match (selected, pick) {
-        (Some(choice), _) => choice_label(choice, false),
+        (Some(choice), _) => choice_label(choice, false, t),
         // Unplugged, most likely.
-        (None, Some(pick)) => format!("{} (연결 안 됨)", pick.label),
-        (None, None) => CONFIGURED_SOURCE.to_string(),
+        (None, Some(pick)) => format!("{} ({})", pick.label, t.not_connected),
+        (None, None) => t.as_configured.to_string(),
     };
     (selected, text)
 }
 
-/// A bar showing how loud the input is.
-fn level_meter(ui: &mut Ui, level: f32) {
+/// A bar showing how loud the input is, which `hint` says it is.
+fn level_meter(ui: &mut Ui, level: f32, hint: &str) {
     let (rect, response) = ui.allocate_exact_size([56.0, 10.0].into(), Sense::hover());
     ui.painter()
         .rect_filled(rect, 3.0, ui.visuals().extreme_bg_color);
@@ -916,41 +953,52 @@ fn level_meter(ui: &mut Ui, level: f32) {
         filled.set_width(rect.width() * fraction);
         ui.painter().rect_filled(filled, 3.0, GREEN);
     }
-    response.on_hover_text("들어오는 소리의 크기");
+    response.on_hover_text(hint);
 }
 
 fn load_config(path: &Path) -> Result<Config, String> {
     Config::load(Some(path)).map_err(|e| format!("{e:#}"))
 }
 
-fn language_label(code: &str) -> String {
-    LANGUAGES
-        .iter()
-        .find(|(known, _)| *known == code)
-        .map_or_else(|| code.to_string(), |(_, label)| (*label).to_string())
+/// The name of a spoken language, or its code if it is not one of
+/// [`LANGUAGES`].
+fn language_label<'a>(code: &'a str, t: &'a Text) -> &'a str {
+    match code {
+        "auto" => t.detect,
+        "en" => t.english,
+        "ja" => t.japanese,
+        other => other,
+    }
 }
 
 /// Opens the user's configuration in their editor, creating it first so there
 /// is something to edit.
-fn open_config(path: &Path) {
+fn open_config(path: &Path, t: &Text) {
     if !path.exists() {
-        let template = "# Kikoeru 설정. 여기 적은 항목만 내장 설정 위에 덮어씁니다.\n\
-                        # 내장 설정 전체 보기: kikoeru default-config\n";
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let _ = std::fs::write(path, template);
+        let _ = std::fs::write(path, t.config_template);
     }
     open(path);
 }
 
+/// Shows a folder in the file manager, or a file in whatever the desktop
+/// opens it with.
 fn open(path: &Path) {
     let _ = std::fs::create_dir_all(if path.extension().is_some() {
         path.parent().unwrap_or(path)
     } else {
         path
     });
-    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    // Explorer opens a file as a double-click on it would, and asks what to
+    // open it with if nothing is set for its kind.
+    let opener = if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(opener).arg(path).spawn();
 }
 
 #[cfg(test)]
@@ -975,10 +1023,13 @@ mod tests {
         ]
     }
 
+    const KOREAN: &Text = UiLanguage::Korean.text();
+    const ENGLISH: &Text = UiLanguage::English.text();
+
     fn pick(target: &str) -> AudioPick {
         AudioPick {
             engine: "pipewire".into(),
-            label: "입력 장치: Webcam".into(),
+            label: "Webcam".into(),
             settings: BTreeMap::from([("target".to_string(), target.to_string())]),
         }
     }
@@ -986,23 +1037,25 @@ mod tests {
     #[test]
     fn without_a_pick_the_default_output_is_in_effect() {
         let choices = choices();
-        let (selected, text) = current_audio(&choices, None, false);
+        let (selected, text) = current_audio(&choices, None, false, KOREAN);
         assert_eq!(selected, Some(&choices[0]));
         assert_eq!(text, "기본 출력 장치 (Speakers)");
+        let (_, text) = current_audio(&choices, None, false, ENGLISH);
+        assert_eq!(text, "Default output device (Speakers)");
     }
 
     #[test]
     fn a_source_set_in_the_file_is_not_mistaken_for_the_default() {
         let choices = choices();
-        let (selected, text) = current_audio(&choices, None, true);
+        let (selected, text) = current_audio(&choices, None, true, KOREAN);
         assert_eq!(selected, None);
-        assert_eq!(text, CONFIGURED_SOURCE);
+        assert_eq!(text, KOREAN.as_configured);
     }
 
     #[test]
     fn a_pick_is_found_by_its_settings() {
         let choices = choices();
-        let (selected, text) = current_audio(&choices, Some(&pick("cam")), true);
+        let (selected, text) = current_audio(&choices, Some(&pick("cam")), true, KOREAN);
         assert_eq!(selected, Some(&choices[3]));
         assert_eq!(text, "입력 장치: Webcam");
     }
@@ -1010,17 +1063,30 @@ mod tests {
     #[test]
     fn an_unplugged_pick_keeps_its_name() {
         let choices = choices();
-        let (selected, text) = current_audio(&choices, Some(&pick("gone")), false);
+        let (selected, text) = current_audio(&choices, Some(&pick("gone")), false, KOREAN);
         assert_eq!(selected, None);
-        assert_eq!(text, "입력 장치: Webcam (연결 안 됨)");
+        assert_eq!(text, "Webcam (연결 안 됨)");
+        let (_, text) = current_audio(&choices, Some(&pick("gone")), false, ENGLISH);
+        assert_eq!(text, "Webcam (not connected)");
     }
 
     #[test]
     fn labels_say_what_the_list_heading_does_not() {
         let choices = choices();
-        assert_eq!(choice_label(&choices[1], true), "Speakers");
-        assert_eq!(choice_label(&choices[1], false), "출력 장치: Speakers");
-        assert_eq!(choice_label(&choices[2], true), "기본 입력 장치");
+        assert_eq!(choice_label(&choices[1], true, KOREAN), "Speakers");
+        assert_eq!(
+            choice_label(&choices[1], false, KOREAN),
+            "출력 장치: Speakers"
+        );
+        assert_eq!(choice_label(&choices[2], true, KOREAN), "기본 입력 장치");
+        assert_eq!(
+            choice_label(&choices[1], false, ENGLISH),
+            "Output device: Speakers"
+        );
+        assert_eq!(
+            choice_label(&choices[2], true, ENGLISH),
+            "Default input device"
+        );
     }
 
     #[test]
@@ -1028,5 +1094,12 @@ mod tests {
         let prefs: Prefs = toml::from_str("font_size = 40.0").unwrap();
         assert_eq!(prefs.audio, None);
         assert_eq!(prefs.font_size, 40.0);
+    }
+
+    #[test]
+    fn a_spoken_language_without_a_name_goes_by_its_code() {
+        assert_eq!(language_label("ja", KOREAN), "일본어");
+        assert_eq!(language_label("ja", ENGLISH), "Japanese");
+        assert_eq!(language_label("de", ENGLISH), "de");
     }
 }

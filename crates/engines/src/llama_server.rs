@@ -7,7 +7,10 @@
 
 use std::fs::File;
 use std::net::TcpListener;
+#[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -21,16 +24,22 @@ use serde::Deserialize;
 use crate::chat::{ChatClient, Sampling};
 use crate::paths;
 
+#[cfg(not(windows))]
 const INSTALL_HINT: &str = "llama-server was not found. Install llama.cpp \
     (Ubuntu: sudo apt install llama.cpp-tools libggml0-backend-vulkan) or set \
     `binary = \"/path/to/llama-server\"` for this translator.";
+#[cfg(windows)]
+const INSTALL_HINT: &str = "llama-server.exe was not found. Install llama.cpp \
+    (winget install llama.cpp, then start Kikoeru again), unpack a llama.cpp release into \
+    Kikoeru's folder, or set `binary = 'C:\\path\\to\\llama-server.exe'` for this translator.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Params {
     /// GGUF model reference.
     model: String,
-    /// Path to `llama-server`. Default: the one on `PATH`.
+    /// Path to `llama-server`. Default: the one beside Kikoeru's own
+    /// executable, or else on `PATH`.
     binary: Option<PathBuf>,
     /// Layers to run on the GPU. Default: as many as fit in free GPU memory,
     /// which llama-server works out itself; the rest run on the CPU.
@@ -59,7 +68,7 @@ pub fn build(spec: &EngineSpec, ctx: &BuildContext<'_>) -> Result<Box<dyn Transl
     let params: Params = spec.params()?;
     let binary = match &params.binary {
         Some(path) => path.clone(),
-        None => find_on_path("llama-server").context(INSTALL_HINT)?,
+        None => find_program("llama-server").context(INSTALL_HINT)?,
     };
     let model = ctx.model(&params.model)?;
     ctx.status(format!(
@@ -72,6 +81,9 @@ pub fn build(spec: &EngineSpec, ctx: &BuildContext<'_>) -> Result<Box<dyn Transl
 pub struct LlamaServer {
     child: Child,
     client: ChatClient,
+    /// Ends the server if we die without doing so ourselves.
+    #[cfg(windows)]
+    _job: Option<job::KillOnClose>,
 }
 
 impl LlamaServer {
@@ -98,20 +110,31 @@ impl LlamaServer {
         if let Some(layers) = params.gpu_layers {
             command.args(["--n-gpu-layers", &layers.to_string()]);
         }
-        // SAFETY: prctl is async-signal-safe and touches no shared state. It
-        // makes the kernel stop the server if we die without cleaning up, so a
-        // crash cannot leave a model holding GPU memory.
+        // The server must not outlive us: a crash here would otherwise leave
+        // a model holding GPU memory. On Linux the kernel is told to stop it
+        // when we die; on Windows a job object does the same (below).
+        //
+        // SAFETY: prctl is async-signal-safe and touches no shared state.
+        #[cfg(target_os = "linux")]
         unsafe {
             command.pre_exec(|| {
                 libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
                 Ok(())
             });
         }
+        // A console program gets a console window of its own when a program
+        // without one starts it. Its output goes to the log, so it needs none.
+        #[cfg(windows)]
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
         let child = command
             .spawn()
             .with_context(|| format!("cannot run {}", binary.display()))?;
 
         let mut server = Self {
+            // Best effort: without the job the server still works, and is
+            // still stopped whenever we exit in an orderly way.
+            #[cfg(windows)]
+            _job: job::KillOnClose::adopt(&child).ok(),
             child,
             client: ChatClient::new(
                 &format!("http://127.0.0.1:{port}/v1"),
@@ -185,9 +208,18 @@ impl Drop for LlamaServer {
     }
 }
 
-fn find_on_path(program: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join(program))
+/// `program` beside our own executable, where someone may have unpacked it,
+/// or else on `PATH`.
+fn find_program(program: &str) -> Option<PathBuf> {
+    let file = format!("{program}{}", std::env::consts::EXE_SUFFIX);
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.to_path_buf()));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    beside
+        .into_iter()
+        .chain(std::env::split_paths(&path))
+        .map(|dir| dir.join(&file))
         .find(|candidate| candidate.is_file())
 }
 
@@ -200,4 +232,90 @@ fn tail(path: &Path, lines: usize) -> Option<String> {
     let all: Vec<&str> = text.lines().collect();
     let last = &all[all.len().saturating_sub(lines)..];
     (!last.is_empty()).then(|| last.join("\n"))
+}
+
+#[cfg(windows)]
+mod job {
+    use std::io;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::process::Child;
+
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+
+    /// A job object whose processes Windows ends when the last handle to it
+    /// closes. We hold the only one, so that happens when we exit, however
+    /// we exit.
+    pub struct KillOnClose(OwnedHandle);
+
+    impl KillOnClose {
+        /// Puts `child` into a job of its own.
+        pub fn adopt(child: &Child) -> io::Result<Self> {
+            // SAFETY: no attributes and no name are valid arguments; a handle
+            // that is not null is a new job object of ours.
+            let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+            if job.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: the handle is valid and nothing else owns it.
+            let job = Self(unsafe { OwnedHandle::from_raw_handle(job) });
+
+            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            // SAFETY: `limits` is the structure this information class takes,
+            // and the length given is its own.
+            let set = unsafe {
+                SetInformationJobObject(
+                    job.0.as_raw_handle(),
+                    JobObjectExtendedLimitInformation,
+                    (&raw const limits).cast(),
+                    size_of_val(&limits) as u32,
+                )
+            };
+            if set == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: both handles are valid for the duration of the call.
+            if unsafe { AssignProcessToJobObject(job.0.as_raw_handle(), child.as_raw_handle()) }
+                == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(job)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        use super::KillOnClose;
+
+        #[test]
+        fn closing_the_job_ends_the_process_in_it() {
+            // Waits for a key that is never pressed.
+            let mut child = Command::new("cmd")
+                .args(["/c", "pause"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            let job = KillOnClose::adopt(&child).unwrap();
+            assert!(child.try_wait().unwrap().is_none(), "it is still waiting");
+            drop(job);
+
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while child.try_wait().unwrap().is_none() {
+                if Instant::now() > deadline {
+                    let _ = child.kill();
+                    panic!("the process outlived its job");
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
 }

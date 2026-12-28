@@ -39,8 +39,16 @@ pub fn window_size(prefs: &Prefs) -> Vec2 {
 /// Draws the overlay into `ui`, which covers the whole window.
 ///
 /// With `adjusting` the window shows itself and can be dragged; otherwise only
-/// the text is visible.
-pub fn show(ui: &mut Ui, subtitles: &Subtitles, prefs: &Prefs, adjusting: bool, now: Instant) {
+/// the text is visible. `placeholder` stands in while it is dragged with no
+/// subtitle to show.
+pub fn show(
+    ui: &mut Ui,
+    subtitles: &Subtitles,
+    prefs: &Prefs,
+    adjusting: bool,
+    placeholder: &str,
+    now: Instant,
+) {
     let rect = ui.max_rect();
     let painter = ui.painter().clone();
 
@@ -84,11 +92,7 @@ pub fn show(ui: &mut Ui, subtitles: &Subtitles, prefs: &Prefs, adjusting: bool, 
         }
     }
     if blocks.is_empty() && adjusting {
-        blocks.push((
-            "자막이 여기에 표시됩니다 · 끌어서 옮기세요".to_string(),
-            prefs.font_size,
-            TEXT,
-        ));
+        blocks.push((placeholder.to_string(), prefs.font_size, TEXT));
     }
 
     // Lay out bottom-up; lines that no longer fit the window are left out.

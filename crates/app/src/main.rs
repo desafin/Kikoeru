@@ -17,7 +17,8 @@ use kikoeru_engines::paths;
     about = "Live translated subtitles for whatever your computer is playing"
 )]
 struct Cli {
-    /// Configuration file [default: ~/.config/kikoeru/config.toml]
+    /// Configuration file [default: ~/.config/kikoeru/config.toml, on Windows
+    /// %APPDATA%\kikoeru\config.toml]
     #[arg(long, global = true)]
     config: Option<PathBuf>,
     /// Begin listening as soon as the window opens
@@ -84,7 +85,16 @@ fn main() -> Result<()> {
     let args = Cli::parse();
     let config_path = args.config.unwrap_or_else(paths::config_file);
     match args.command {
-        None => gui::run(config_path, args.start),
+        None => {
+            #[cfg(windows)]
+            let from_desktop = kikoeru::console::leave_if_own();
+            let outcome = gui::run(config_path, args.start);
+            #[cfg(windows)]
+            if let (true, Err(e)) = (from_desktop, &outcome) {
+                kikoeru::console::show_error(&format!("{e:#}"));
+            }
+            outcome
+        }
         Some(Command::Devices) => cli::list_devices(&Config::load(Some(&config_path))?),
         Some(Command::Remote { command }) => {
             let command = match command {

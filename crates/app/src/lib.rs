@@ -2,6 +2,8 @@
 //! and the terminal front end.
 
 pub mod cli;
+#[cfg(windows)]
+pub mod console;
 pub mod gui;
 pub mod remote;
 pub mod session;
